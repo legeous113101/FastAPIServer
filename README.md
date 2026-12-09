@@ -8,7 +8,7 @@ FastAPI + PostgreSQL 的遊戲後台管理 API。保留既有文件 CRUD，並�
 - FastAPI、Pydantic 2、SQLAlchemy 2、Psycopg 3
 - PostgreSQL 16
 - Alembic 管理資料庫版本
-- pytest + SQLite 記憶體資料庫執行隔離測試
+- pytest + SQLite 隔離資料庫執行測試
 
 ## Docker Compose 啟動
 
@@ -71,6 +71,6 @@ ruff check .
 ruff format --check .
 ```
 
-pytest 透過 FastAPI dependency override 使用 SQLite 記憶體資料庫，每個測試獨立建表並在結束後清理，不會碰開發 PostgreSQL。
+API 測試透過 FastAPI dependency override 使用 SQLite 記憶體資料庫，每個測試獨立建表並在結束後清理；Migration 測試使用 pytest 臨時目錄中的獨立 SQLite 檔案。兩者都不會碰開發 PostgreSQL。
 
 本階段不含登入、密碼、RBAC、Alembic 自動生成流程或生產密鑰；Compose 預設值只供本機開發，請透過 `.env` 設置正式環境密碼。

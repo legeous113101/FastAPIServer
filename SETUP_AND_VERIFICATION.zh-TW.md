@@ -96,7 +96,7 @@ ruff check .
 ruff format --check .
 ```
 
-`tests/conftest.py` 將資料庫 Dependency Override 指向獨立 SQLite 記憶體資料庫；每個 test fixture 建立及清理自己的 schema，不使用 `.env` 的 PostgreSQL 開發資料。AdminUser 和 Player 測試會檢查回應本文及實際資料，不只檢查狀態碼。
+`tests/conftest.py` 將 API 的資料庫 Dependency Override 指向獨立 SQLite 記憶體資料庫；每個 test fixture 建立及清理自己的 schema。Migration 測試則在 pytest 臨時目錄建立獨立 SQLite 檔案並清理。兩者都不使用 `.env` 的 PostgreSQL 開發資料。AdminUser 和 Player 測試會檢查回應本文及實際資料，不只檢查狀態碼。
 
 ## 6. 本機 Python + Compose DB
 
@@ -124,7 +124,7 @@ py -3 -m venv .venv
 ## 8. 本次 Phase 1 驗收紀錄
 
 - PostgreSQL 16.16 上 `alembic upgrade head` 成功，Migration current 為 `20261209_02`；`downgrade 20261209_01` 與再升級亦成功。舊 `documents` 表保留。
-- pytest：22 passed；SQLite in-memory fixture 與實際開發資料庫隔離。
+- pytest：30 passed；API 的 SQLite in-memory fixture 及 Migration 的臨時 SQLite DB 均與開發資料庫隔離。
 - Ruff：`ruff check .` 通過，格式檢查通過。
 - 實際 PostgreSQL-backed API 驗證：Health/OpenAPI、AdminUser 與 Player 建立/讀取/更新/刪除、重複唯一值 409、分頁搜尋篩選、資料庫直接讀回、404/422 均通過。
 - 本執行環境沒有 Docker，所以未能執行 `docker compose up` 或容器內 Swagger 操作；新環境依第 2 節啟動後，可按 Swagger UI 驗證。

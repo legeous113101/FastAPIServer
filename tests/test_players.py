@@ -1,4 +1,9 @@
-from uuid import uuid4
+from datetime import datetime, timezone
+from uuid import UUID, uuid4
+
+from sqlalchemy import update
+
+from app.models import Player
 
 
 def create_player(client, **overrides):
@@ -26,6 +31,21 @@ def test_create_and_get_player(client):
     assert response.json()["nickname"] == "Alpha"
 
 
+def test_player_defaults_and_nullable_fields(client):
+    response = client.post(
+        "/api/v1/players", json={"player_code": "defaults", "nickname": "Defaults"}
+    )
+    assert response.status_code == 201
+    body = response.json()
+    assert body["email"] is None
+    assert body["level"] == 1
+    assert body["status"] == "active"
+    assert body["last_login_at"] is None
+    assert body["registered_at"]
+    assert body["created_at"]
+    assert body["updated_at"]
+
+
 def test_get_missing_player(client):
     response = client.get(f"/api/v1/players/{uuid4()}")
     assert response.status_code == 404
@@ -43,6 +63,35 @@ def test_list_players_and_pagination(client):
     assert len(first.json()["items"]) == 1
     assert first.json()["items"][0]["level"] == 1
     assert second.json()["items"][0]["level"] == 2
+
+
+def test_player_sorting_descending_by_level(client):
+    create_player(client, player_code="low", nickname="Low", level=1)
+    create_player(client, player_code="high", nickname="High", level=9)
+    create_player(client, player_code="middle", nickname="Middle", level=5)
+
+    response = client.get("/api/v1/players?sort_by=level&sort_order=desc")
+    assert response.status_code == 200
+    assert [item["level"] for item in response.json()["items"]] == [9, 5, 1]
+
+
+def test_player_sorting_by_created_at(client, test_engine):
+    older = create_player(client, player_code="older", nickname="Older")
+    newer = create_player(client, player_code="newer", nickname="Newer")
+    with test_engine.begin() as connection:
+        connection.execute(
+            update(Player)
+            .where(Player.id == UUID(older["id"]))
+            .values(created_at=datetime(2000, 1, 1, tzinfo=timezone.utc))
+        )
+        connection.execute(
+            update(Player)
+            .where(Player.id == UUID(newer["id"]))
+            .values(created_at=datetime(2020, 1, 1, tzinfo=timezone.utc))
+        )
+    response = client.get("/api/v1/players?sort_by=created_at&sort_order=asc")
+    assert response.status_code == 200
+    assert [item["player_code"] for item in response.json()["items"]] == ["older", "newer"]
 
 
 def test_keyword_search_matches_player_code_nickname_and_email(client):
@@ -73,6 +122,34 @@ def test_level_filter(client):
     assert response.json()["items"][0]["level"] == 8
 
 
+def test_keyword_status_level_and_sort_filters_combine(client):
+    create_player(
+        client, player_code="guild-active-low", nickname="Guild Low", level=2, status="active"
+    )
+    create_player(
+        client, player_code="guild-active-high", nickname="Guild High", level=8, status="active"
+    )
+    create_player(
+        client, player_code="guild-banned", nickname="Guild Banned", level=8, status="banned"
+    )
+    create_player(client, player_code="other-active", nickname="Other", level=8, status="active")
+
+    response = client.get(
+        "/api/v1/players",
+        params={
+            "keyword": "guild",
+            "status": "active",
+            "level": 8,
+            "sort_by": "level",
+            "sort_order": "desc",
+        },
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 1
+    assert [item["player_code"] for item in body["items"]] == ["guild-active-high"]
+
+
 def test_update_player(client):
     created = create_player(client)
     response = client.put(f"/api/v1/players/{created['id']}", json={"nickname": "Updated"})
@@ -96,6 +173,18 @@ def test_duplicate_player_code_returns_conflict(client):
     )
     assert response.status_code == 409
     assert response.json() == {"detail": "player_code already exists."}
+
+
+def test_duplicate_player_code_on_update_rolls_back(client):
+    first = create_player(client, player_code="first", nickname="First")
+    second = create_player(client, player_code="second", nickname="Second")
+
+    response = client.put(
+        f"/api/v1/players/{second['id']}", json={"player_code": first["player_code"]}
+    )
+    assert response.status_code == 409
+    assert response.json() == {"detail": "player_code already exists."}
+    assert client.get(f"/api/v1/players/{second['id']}").json()["player_code"] == "second"
 
 
 def test_invalid_player_level_and_status_are_rejected(client):
