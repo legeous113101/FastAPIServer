@@ -23,6 +23,7 @@ dist/
 .coverage
 .coverage.*
 htmlcov/
+local.db
 
 # Linters and type checkers
 .ruff_cache/
@@ -34,3 +35,7 @@ htmlcov/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local PostgreSQL development cluster
+.local-postgres-data/
+.local-postgres.log
