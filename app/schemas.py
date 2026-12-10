@@ -2,7 +2,15 @@ from datetime import datetime
 from typing import Generic, Literal, TypeVar
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    SecretStr,
+    field_validator,
+)
 
 
 class DocumentCreate(BaseModel):
@@ -32,6 +40,7 @@ T = TypeVar("T")
 class AdminUserCreate(BaseModel):
     username: str = Field(min_length=1, max_length=100)
     email: EmailStr
+    password: SecretStr = Field(min_length=12, max_length=128)
 
     @field_validator("username")
     @classmethod
@@ -45,6 +54,7 @@ class AdminUserCreate(BaseModel):
 class AdminUserUpdate(BaseModel):
     username: str | None = Field(default=None, min_length=1, max_length=100)
     email: EmailStr | None = None
+    password: SecretStr | None = Field(default=None, min_length=12, max_length=128)
 
     @field_validator("username")
     @classmethod
@@ -62,6 +72,23 @@ class AdminUserUpdate(BaseModel):
         if value is None:
             raise ValueError("email cannot be null")
         return value
+
+    @field_validator("password")
+    @classmethod
+    def reject_null_password(cls, value: SecretStr | None) -> SecretStr:
+        if value is None:
+            raise ValueError("password cannot be null")
+        return value
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=100)
+    password: SecretStr = Field(min_length=1, max_length=128)
+
+
+class AccessTokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
 
 
 class AdminUserResponse(BaseModel):

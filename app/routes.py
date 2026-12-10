@@ -5,10 +5,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.dependencies import get_current_admin
 from app.models import Document
 from app.schemas import DocumentCreate, DocumentResponse, DocumentUpdate
 
-router = APIRouter(prefix="/documents", tags=["documents"])
+router = APIRouter(
+    prefix="/documents", tags=["documents"], dependencies=[Depends(get_current_admin)]
+)
 
 
 @router.post("", response_model=DocumentResponse, status_code=status.HTTP_201_CREATED)

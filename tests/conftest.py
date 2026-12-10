@@ -1,6 +1,8 @@
 import os
+import secrets
 
 os.environ.setdefault("DATABASE_URL", "sqlite://")
+os.environ.setdefault("JWT_SECRET_KEY", secrets.token_urlsafe(48))
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,6 +13,10 @@ from sqlalchemy.pool import StaticPool
 from app import models  # noqa: F401 — ensure models are registered
 from app.database import Base, get_db
 from app.main import app
+from app.models import AdminUser
+from app.security import create_access_token, hash_password
+
+TEST_PASSWORD_HASH = hash_password("TestOnlyPassword123!")
 
 
 @pytest.fixture
@@ -27,12 +33,42 @@ def test_engine():
 
 
 @pytest.fixture
-def client(test_engine):
+def db_override(test_engine):
     def override_get_db():
         with Session(test_engine) as session:
             yield session
 
     app.dependency_overrides[get_db] = override_get_db
+    yield
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def test_admin(test_engine):
+    from uuid import uuid4
+
+    with Session(test_engine) as session:
+        admin = AdminUser(
+            id=uuid4(),
+            username="test-actor",
+            email="test-actor@example.com",
+            hashed_password=TEST_PASSWORD_HASH,
+        )
+        session.add(admin)
+        session.commit()
+        session.refresh(admin)
+        return admin
+
+
+@pytest.fixture
+def client(db_override, test_admin):
+    with TestClient(
+        app, headers={"Authorization": f"Bearer {create_access_token(test_admin.id)}"}
+    ) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def unauthenticated_client(db_override):
     with TestClient(app) as test_client:
         yield test_client
-    app.dependency_overrides.clear()

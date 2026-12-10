@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.exceptions import BadRequestError, ConflictError, NotFoundError
-from app.routers import admin_users, players
+from app.routers import admin_users, auth, players
 from app.routes import router
 from app.schemas import ErrorResponse
 
@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Game Management API", version="0.1.0")
 app.include_router(router, prefix="/api/v1")
+app.include_router(auth.router, prefix="/api/v1")
 app.include_router(admin_users.router, prefix="/api/v1")
 app.include_router(players.router, prefix="/api/v1")
 

@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.dependencies import get_current_admin
 from app.schemas import (
     ErrorResponse,
     PageResponse,
@@ -15,7 +16,7 @@ from app.schemas import (
 )
 from app.services import players
 
-router = APIRouter(prefix="/players", tags=["players"])
+router = APIRouter(prefix="/players", tags=["players"], dependencies=[Depends(get_current_admin)])
 
 
 @router.post(

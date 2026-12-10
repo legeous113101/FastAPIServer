@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.exceptions import BadRequestError, NotFoundError
 from app.models import AdminUser
 from app.schemas import AdminUserCreate, AdminUserUpdate
+from app.security import hash_password
 from app.services.common import commit_or_raise_conflict
 
 UNIQUE_FIELDS = {
@@ -15,7 +16,11 @@ UNIQUE_FIELDS = {
 
 
 def create_admin_user(db: Session, payload: AdminUserCreate) -> AdminUser:
-    user = AdminUser(**payload.model_dump())
+    user = AdminUser(
+        username=payload.username,
+        email=str(payload.email),
+        hashed_password=hash_password(payload.password.get_secret_value()),
+    )
     db.add(user)
     commit_or_raise_conflict(db, UNIQUE_FIELDS)
     db.refresh(user)
@@ -43,6 +48,8 @@ def get_admin_user(db: Session, user_id: UUID) -> AdminUser:
 def update_admin_user(db: Session, user_id: UUID, payload: AdminUserUpdate) -> AdminUser:
     user = get_admin_user(db, user_id)
     changes = payload.model_dump(exclude_unset=True)
+    if "password" in changes:
+        changes["hashed_password"] = hash_password(changes.pop("password").get_secret_value())
     if not changes:
         raise BadRequestError("At least one field must be provided.")
     for field, value in changes.items():

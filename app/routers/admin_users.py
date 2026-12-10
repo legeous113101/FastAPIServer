@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.dependencies import get_current_admin
 from app.schemas import (
     AdminUserCreate,
     AdminUserResponse,
@@ -13,7 +14,9 @@ from app.schemas import (
 )
 from app.services import admin_users
 
-router = APIRouter(prefix="/admin-users", tags=["admin-users"])
+router = APIRouter(
+    prefix="/admin-users", tags=["admin-users"], dependencies=[Depends(get_current_admin)]
+)
 
 
 @router.post(

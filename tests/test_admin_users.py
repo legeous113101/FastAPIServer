@@ -5,10 +5,13 @@ from sqlalchemy import update
 
 from app.models import AdminUser
 
+PASSWORD = "TestPassword123!"
+
 
 def test_create_admin_user(client):
     response = client.post(
-        "/api/v1/admin-users", json={"username": "ops", "email": "ops@example.com"}
+        "/api/v1/admin-users",
+        json={"username": "ops", "email": "ops@example.com", "password": PASSWORD},
     )
     assert response.status_code == 201
     body = response.json()
@@ -17,16 +20,17 @@ def test_create_admin_user(client):
     assert body["id"]
     assert body["created_at"]
     assert body["updated_at"]
+    assert "hashed_password" not in body
 
 
 def test_list_and_get_admin_user(client):
     created = client.post(
-        "/api/v1/admin-users", json={"username": "ops", "email": "ops@example.com"}
+        "/api/v1/admin-users",
+        json={"username": "ops", "email": "ops@example.com", "password": PASSWORD},
     ).json()
     listed = client.get("/api/v1/admin-users?page=1&page_size=10")
     assert listed.status_code == 200
-    assert listed.json()["total"] == 1
-    assert listed.json()["items"][0]["id"] == created["id"]
+    assert any(item["id"] == created["id"] for item in listed.json()["items"])
     fetched = client.get(f"/api/v1/admin-users/{created['id']}")
     assert fetched.status_code == 200
     assert fetched.json()["email"] == "ops@example.com"
@@ -40,7 +44,8 @@ def test_get_missing_admin_user(client):
 
 def test_update_admin_user(client):
     created = client.post(
-        "/api/v1/admin-users", json={"username": "ops", "email": "ops@example.com"}
+        "/api/v1/admin-users",
+        json={"username": "ops", "email": "ops@example.com", "password": PASSWORD},
     ).json()
     response = client.put(f"/api/v1/admin-users/{created['id']}", json={"username": "ops2"})
     assert response.status_code == 200
@@ -50,7 +55,8 @@ def test_update_admin_user(client):
 
 def test_delete_admin_user(client):
     created = client.post(
-        "/api/v1/admin-users", json={"username": "ops", "email": "ops@example.com"}
+        "/api/v1/admin-users",
+        json={"username": "ops", "email": "ops@example.com", "password": PASSWORD},
     ).json()
     response = client.delete(f"/api/v1/admin-users/{created['id']}")
     assert response.status_code == 204
@@ -58,10 +64,11 @@ def test_delete_admin_user(client):
 
 
 def test_duplicate_admin_username_returns_conflict(client):
-    payload = {"username": "ops", "email": "ops@example.com"}
+    payload = {"username": "ops", "email": "ops@example.com", "password": PASSWORD}
     assert client.post("/api/v1/admin-users", json=payload).status_code == 201
     response = client.post(
-        "/api/v1/admin-users", json={"username": "ops", "email": "other@example.com"}
+        "/api/v1/admin-users",
+        json={"username": "ops", "email": "other@example.com", "password": PASSWORD},
     )
     assert response.status_code == 409
     assert response.json() == {"detail": "username already exists."}
@@ -70,12 +77,14 @@ def test_duplicate_admin_username_returns_conflict(client):
 def test_duplicate_admin_email_returns_conflict(client):
     assert (
         client.post(
-            "/api/v1/admin-users", json={"username": "ops", "email": "ops@example.com"}
+            "/api/v1/admin-users",
+            json={"username": "ops", "email": "ops@example.com", "password": PASSWORD},
         ).status_code
         == 201
     )
     response = client.post(
-        "/api/v1/admin-users", json={"username": "ops2", "email": "ops@example.com"}
+        "/api/v1/admin-users",
+        json={"username": "ops2", "email": "ops@example.com", "password": PASSWORD},
     )
     assert response.status_code == 409
     assert response.json() == {"detail": "email already exists."}
@@ -83,19 +92,25 @@ def test_duplicate_admin_email_returns_conflict(client):
 
 def test_empty_update_is_bad_request_and_invalid_email_is_unprocessable(client):
     created = client.post(
-        "/api/v1/admin-users", json={"username": "ops", "email": "ops@example.com"}
+        "/api/v1/admin-users",
+        json={"username": "ops", "email": "ops@example.com", "password": PASSWORD},
     ).json()
     assert client.put(f"/api/v1/admin-users/{created['id']}", json={}).status_code == 400
-    invalid = client.post("/api/v1/admin-users", json={"username": "ops2", "email": "not-an-email"})
+    invalid = client.post(
+        "/api/v1/admin-users",
+        json={"username": "ops2", "email": "not-an-email", "password": PASSWORD},
+    )
     assert invalid.status_code == 422
 
 
 def test_duplicate_values_on_update_return_conflict_without_changing_record(client):
     first = client.post(
-        "/api/v1/admin-users", json={"username": "first", "email": "first@example.com"}
+        "/api/v1/admin-users",
+        json={"username": "first", "email": "first@example.com", "password": PASSWORD},
     ).json()
     second = client.post(
-        "/api/v1/admin-users", json={"username": "second", "email": "second@example.com"}
+        "/api/v1/admin-users",
+        json={"username": "second", "email": "second@example.com", "password": PASSWORD},
     ).json()
 
     duplicate_username = client.put(
@@ -116,7 +131,8 @@ def test_duplicate_values_on_update_return_conflict_without_changing_record(clie
 
 def test_updated_at_changes_on_update(client, test_engine):
     created = client.post(
-        "/api/v1/admin-users", json={"username": "ops", "email": "ops@example.com"}
+        "/api/v1/admin-users",
+        json={"username": "ops", "email": "ops@example.com", "password": PASSWORD},
     ).json()
     old_time = datetime(2000, 1, 1, tzinfo=timezone.utc)
     with test_engine.begin() as connection:

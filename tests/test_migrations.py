@@ -3,10 +3,10 @@ from uuid import UUID
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, inspect, select
+from sqlalchemy import create_engine, inspect, select, text
 
 from app.config import settings
-from app.models import Document
+from app.models import AdminUser, Document
 
 
 def test_migrations_upgrade_downgrade_preserve_legacy_documents(tmp_path):
@@ -79,6 +79,51 @@ def test_migrations_upgrade_downgrade_preserve_legacy_documents(tmp_path):
         command.upgrade(config, "head")
         command.check(config)
         assert {"admin_users", "players"}.issubset(set(inspect(engine).get_table_names()))
+    finally:
+        engine.dispose()
+        settings.database_url = previous_url
+        database_path.unlink(missing_ok=True)
+
+
+def test_admin_password_migration_preserves_existing_users_and_downgrades(tmp_path):
+    database_path = tmp_path / "admin-auth-migration.sqlite"
+    database_url = f"sqlite:///{database_path.as_posix()}"
+    previous_url = settings.database_url
+    settings.database_url = database_url
+    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    engine = create_engine(database_url)
+    try:
+        command.upgrade(config, "20261209_02")
+        with engine.begin() as connection:
+            connection.execute(
+                AdminUser.__table__.insert().values(
+                    id=UUID("48171c12-a0d8-4d0e-b1df-abff1d86061d"),
+                    username="legacy-admin",
+                    email="legacy@example.com",
+                )
+            )
+        command.upgrade(config, "head")
+        columns = {column["name"]: column for column in inspect(engine).get_columns("admin_users")}
+        assert columns["hashed_password"]["nullable"] is True
+        with engine.connect() as connection:
+            row = connection.execute(
+                text(
+                    "SELECT username, hashed_password FROM admin_users WHERE username='legacy-admin'"
+                )
+            ).one()
+        assert row == ("legacy-admin", None)
+
+        command.downgrade(config, "20261209_02")
+        assert "hashed_password" not in {
+            column["name"] for column in inspect(engine).get_columns("admin_users")
+        }
+        with engine.connect() as connection:
+            assert (
+                connection.execute(
+                    text("SELECT username FROM admin_users WHERE username='legacy-admin'")
+                ).scalar_one()
+                == "legacy-admin"
+            )
     finally:
         engine.dispose()
         settings.database_url = previous_url

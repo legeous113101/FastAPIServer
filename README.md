@@ -14,7 +14,8 @@ FastAPI + PostgreSQL 的遊戲後台管理 API。保留既有文件 CRUD，並�
 
 ```powershell
 Copy-Item .env.example .env
-# 開發用範例密碼只供本機使用；部署前請替換為安全密碼
+# 先將 .env 的 JWT_SECRET_KEY 設為隨機密鑰（至少 32 字元）
+python -c "import secrets; print(secrets.token_urlsafe(48))"
 docker compose up -d --build
 docker compose ps
 docker compose logs --tail 100 api db
@@ -27,12 +28,13 @@ API 容器會先執行 `alembic upgrade head`，成功後再啟動 Uvicorn。Com
 
 ## 本機 Python 開發
 
-先準備 PostgreSQL，複製 `.env.example` 為 `.env`，確認 `DATABASE_URL` 指向本機資料庫，再執行：
+先準備 PostgreSQL，複製 `.env.example` 為 `.env`，設定隨機 `JWT_SECRET_KEY`，確認 `DATABASE_URL` 指向本機資料庫，再執行：
 
 ```powershell
 py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e .
 .\.venv\Scripts\alembic.exe upgrade head
+.\.venv\Scripts\python.exe -m app.cli create-admin
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
 
@@ -47,10 +49,31 @@ py -3 -m venv .venv
 | 文件（既有） | `POST/GET /documents`、`GET/PATCH/DELETE /documents/{id}` |
 | 管理員 | `POST/GET /admin-users`、`GET/PUT/DELETE /admin-users/{id}` |
 | 玩家 | `POST/GET /players`、`GET/PUT/DELETE /players/{id}` |
+| 驗證 | `POST /auth/login` |
 
 管理員與玩家列表皆回傳 `items/page/page_size/total/pages`。玩家列表可用 `page`、`page_size`（最大 100）、`keyword`、`status`、`level`、`sort_by=created_at|level`、`sort_order=asc|desc`。
 
 狀態碼：新增 201、查詢/更新 200、刪除 204、無效更新/資源不存在/重複唯一欄位分別為 400/404/409、Schema 驗證失敗 422；資料庫錯誤回傳不含內部細節的 500。
+
+除 `/api/v1/auth/login` 和 `/health` 外，API 都需要 `Authorization: Bearer <access_token>`。登入採 JSON `{ "username": "...", "password": "..." }`，Access Token 預設 30 分鐘。管理員密碼最少 12 字元，由 Argon2 雜湊後儲存；AdminUser API 可建立管理員或更新密碼，但不會回傳雜湊欄位。沒有公開註冊 API。
+
+### 建立或重設管理員密碼
+
+初次部署（或新增管理員）：
+
+```powershell
+.\.venv\Scripts\python.exe -m app.cli create-admin
+```
+
+Migration 前已存在的管理員會保留，但密碼欄位為空且無法登入。逐一設定其密碼：
+
+```powershell
+.\.venv\Scripts\python.exe -m app.cli set-admin-password <username>
+```
+
+CLI 會隱藏輸入密碼並要求確認，不會輸出密碼。Compose 使用同一組 CLI 時請先執行 `docker compose exec api python -m app.cli create-admin`（已啟動容器且 migration 完成後）。
+
+Swagger：開啟 `/docs`，先用 `POST /api/v1/auth/login` 取得 `access_token`，按 **Authorize** 輸入 token（不需自行加 `Bearer ` 前綴），再呼叫受保護 API。
 
 ## Migration
 
@@ -60,6 +83,8 @@ alembic upgrade head
 alembic downgrade 20261209_01  # 移除 AdminUser/Player，保留舊文件表
 alembic upgrade head
 ```
+
+Phase 2A 新增 `20261210_03`，只在既有 `admin_users` 上新增 nullable `hashed_password`。升級保留所有現有管理員；降級會移除該欄位（包含已設定的雜湊），但不刪管理員資料。不要在正式資料庫上為了測試執行 downgrade。
 
 第一個基線 Migration 會在乾淨資料庫建立舊 `documents` 表；若原表已存在則保留其資料。第二個 Migration 建立 `admin_users` 和 `players`。啟動時不會自動 drop/recreate 表。
 
@@ -73,4 +98,13 @@ ruff format --check .
 
 API 測試透過 FastAPI dependency override 使用 SQLite 記憶體資料庫，每個測試獨立建表並在結束後清理；Migration 測試使用 pytest 臨時目錄中的獨立 SQLite 檔案。兩者都不會碰開發 PostgreSQL。
 
-本階段不含登入、密碼、RBAC、Alembic 自動生成流程或生產密鑰；Compose 預設值只供本機開發，請透過 `.env` 設置正式環境密碼。
+## VS Code 中斷點除錯
+
+專案提供 `.vscode/settings.json` 和 `.vscode/launch.json`。請安裝/啟用 Microsoft Python 與 Python Debugger 擴充功能，並確認 VS Code 選用 `.venv\Scripts\python.exe`。
+
+1. 確認 PostgreSQL 已啟動、`.env` 指向正確 DB；執行 `alembic upgrade head` 套用尚未執行的 Migration。
+2. 在程式碼行號左側點一下設定中斷點。
+3. 開啟 **Run and Debug**，選擇 **FastAPI: Debug API** 後按 **F5**。API 會在 `127.0.0.1:8000` 由 debugger 啟動；若已有 API 佔用 8000，請先停止該程序。此設定不啟用自動重載，以確保中斷點附加於正在除錯的程序。
+4. 測試可選 **Pytest: Debug Current File** 或 **Pytest: Debug All**。測試設定固定使用 `DATABASE_URL=sqlite://`，不會連到 `.env` 的開發 PostgreSQL。
+
+JWT 是短效、無 refresh token 的 Bearer Access Token；目前沒有登入速率限制、撤銷清單或 RBAC。變更 JWT secret 會使既有 Token 全部失效。正式環境需妥善保管隨機 JWT secret、限制 API 網路存取並使用 HTTPS。
