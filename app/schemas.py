@@ -9,6 +9,7 @@ from pydantic import (
     EmailStr,
     Field,
     SecretStr,
+    computed_field,
     field_validator,
 )
 
@@ -156,11 +157,12 @@ class RoleResponse(BaseModel):
 
 
 class PlayerCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     player_code: str = Field(min_length=1, max_length=100)
     email: EmailStr | None = None
     nickname: str = Field(min_length=1, max_length=100)
     level: int = Field(default=1, ge=1, le=2_147_483_647)
-    status: PlayerStatus = "active"
     registered_at: AwareDatetime | None = None
     last_login_at: AwareDatetime | None = None
 
@@ -178,9 +180,7 @@ class PlayerUpdate(BaseModel):
     email: EmailStr | None = None
     nickname: str | None = Field(default=None, min_length=1, max_length=100)
     level: int | None = Field(default=None, ge=1, le=2_147_483_647)
-    status: PlayerStatus | None = None
-    registered_at: AwareDatetime | None = None
-    last_login_at: AwareDatetime | None = None
+    model_config = ConfigDict(extra="forbid")
 
     @field_validator("player_code", "nickname")
     @classmethod
@@ -192,18 +192,11 @@ class PlayerUpdate(BaseModel):
             raise ValueError("value cannot be blank")
         return value
 
-    @field_validator("level", "status")
+    @field_validator("level")
     @classmethod
     def reject_null_required_values(cls, value):
         if value is None:
             raise ValueError("value cannot be null")
-        return value
-
-    @field_validator("registered_at")
-    @classmethod
-    def reject_null_registered_at(cls, value: AwareDatetime | None) -> AwareDatetime:
-        if value is None:
-            raise ValueError("registered_at cannot be null")
         return value
 
 
@@ -216,6 +209,9 @@ class PlayerResponse(BaseModel):
     status: PlayerStatus
     registered_at: datetime
     last_login_at: datetime | None
+    banned_at: datetime | None
+    ban_reason: str | None
+    banned_by: UUID | None
     created_at: datetime
     updated_at: datetime
 
@@ -228,6 +224,27 @@ class PageResponse(BaseModel, Generic[T]):
     page_size: int
     total: int
     pages: int
+
+    @computed_field
+    @property
+    def total_pages(self) -> int:
+        return self.pages
+
+
+class PlayerBanRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def strip_reason(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("reason cannot be blank")
+        return value
+
+
+class PlayerUnbanRequest(PlayerBanRequest):
+    pass
 
 
 class ErrorResponse(BaseModel):

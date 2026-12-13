@@ -2,9 +2,8 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy.orm import Session
 
-from app.database import get_db
+from app.database import DbSession
 from app.dependencies import require_permission
 from app.exceptions import BadRequestError
 from app.schemas import AuditLogResponse, AwareDatetime, ErrorResponse, PageResponse
@@ -19,6 +18,7 @@ router = APIRouter(prefix="/audit-logs", tags=["audit-logs"])
     dependencies=[Depends(require_permission("audit_log:read"))],
 )
 def list_audit_logs(
+    db: DbSession,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     actor_id: UUID | None = None,
@@ -28,7 +28,6 @@ def list_audit_logs(
     status: Literal["success", "failure"] | None = None,
     created_after: AwareDatetime | None = None,
     created_before: AwareDatetime | None = None,
-    db: Session = Depends(get_db),
 ):
     if created_after and created_before and created_after > created_before:
         raise BadRequestError("created_after must not be later than created_before.")
@@ -59,5 +58,5 @@ def list_audit_logs(
     responses={404: {"model": ErrorResponse}},
     dependencies=[Depends(require_permission("audit_log:read"))],
 )
-def get_audit_log(log_id: UUID, db: Session = Depends(get_db)):
+def get_audit_log(log_id: UUID, db: DbSession):
     return audit_logs.get_audit_log(db, log_id)

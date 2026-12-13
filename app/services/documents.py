@@ -7,7 +7,7 @@ from app.audit import AuditContext
 from app.exceptions import NotFoundError
 from app.models import Document
 from app.schemas import DocumentCreate, DocumentUpdate
-from app.services.audit_logs import append_business_log, commit_business_transaction
+from app.services.audit_logs import append_business_log
 
 
 def create_document(db: Session, payload: DocumentCreate, audit: AuditContext) -> Document:
@@ -23,7 +23,6 @@ def create_document(db: Session, payload: DocumentCreate, audit: AuditContext) -
         old_values=None,
         new_values={"title": document.title},
     )
-    commit_business_transaction(db, context=audit)
     db.refresh(document)
     return document
 
@@ -60,7 +59,7 @@ def update_document(
         old_values=old_values,
         new_values={"title": document.title},
     )
-    commit_business_transaction(db, context=audit)
+    db.flush()
     db.refresh(document)
     return document
 
@@ -77,4 +76,3 @@ def delete_document(db: Session, document_id: UUID, audit: AuditContext) -> None
         old_values={"title": document.title},
         new_values=None,
     )
-    commit_business_transaction(db, context=audit)

@@ -1,9 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from app.audit import make_audit_context
-from app.database import get_db
+from app.database import DbSession
 from app.models import AdminUser
 from app.schemas import AccessTokenResponse, LoginRequest
 from app.security import DUMMY_PASSWORD_HASH, create_access_token, verify_password
@@ -13,9 +12,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/login", response_model=AccessTokenResponse)
-def login(
-    payload: LoginRequest, request: Request, db: Session = Depends(get_db)
-) -> AccessTokenResponse:
+def login(payload: LoginRequest, request: Request, db: DbSession) -> AccessTokenResponse:
     request.state.audit_bind = db.get_bind()
     request.state.audit_context = make_audit_context(request, actor_type="admin")
     admin = db.scalar(select(AdminUser).where(AdminUser.username == payload.username))

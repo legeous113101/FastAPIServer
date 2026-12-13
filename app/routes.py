@@ -1,10 +1,9 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response, status
-from sqlalchemy.orm import Session
 
 from app.audit import AuditContext
-from app.database import get_db
+from app.database import DbSession
 from app.dependencies import get_audit_context, require_permission
 from app.models import Document
 from app.schemas import DocumentCreate, DocumentResponse, DocumentUpdate
@@ -21,7 +20,7 @@ router = APIRouter(prefix="/documents", tags=["documents"])
 )
 def create_document(
     payload: DocumentCreate,
-    db: Session = Depends(get_db),
+    db: DbSession,
     audit: AuditContext = Depends(get_audit_context),
 ) -> Document:
     return documents.create_document(db, payload, audit)
@@ -32,7 +31,7 @@ def create_document(
     response_model=list[DocumentResponse],
     dependencies=[Depends(require_permission("document:read"))],
 )
-def list_documents(db: Session = Depends(get_db)) -> list[Document]:
+def list_documents(db: DbSession) -> list[Document]:
     return documents.list_documents(db)
 
 
@@ -41,7 +40,7 @@ def list_documents(db: Session = Depends(get_db)) -> list[Document]:
     response_model=DocumentResponse,
     dependencies=[Depends(require_permission("document:read"))],
 )
-def get_document(document_id: UUID, db: Session = Depends(get_db)) -> Document:
+def get_document(document_id: UUID, db: DbSession) -> Document:
     return documents.get_document(db, document_id)
 
 
@@ -53,7 +52,7 @@ def get_document(document_id: UUID, db: Session = Depends(get_db)) -> Document:
 def update_document(
     document_id: UUID,
     payload: DocumentUpdate,
-    db: Session = Depends(get_db),
+    db: DbSession,
     audit: AuditContext = Depends(get_audit_context),
 ) -> Document:
     return documents.update_document(db, document_id, payload, audit)
@@ -66,7 +65,7 @@ def update_document(
 )
 def delete_document(
     document_id: UUID,
-    db: Session = Depends(get_db),
+    db: DbSession,
     audit: AuditContext = Depends(get_audit_context),
 ) -> Response:
     documents.delete_document(db, document_id, audit)

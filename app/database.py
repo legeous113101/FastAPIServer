@@ -1,9 +1,31 @@
+import logging
 from collections.abc import Generator
+from contextlib import contextmanager
+from typing import Annotated
 
+from fastapi import Depends
 from sqlalchemy import create_engine
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import settings
+
+logger = logging.getLogger(__name__)
+
+UNIQUE_CONSTRAINT_MESSAGES = {
+    "uq_admin_users_username": "username already exists.",
+    "uq_admin_users_email": "email already exists.",
+    "uq_players_player_code": "player_code already exists.",
+    "uq_roles_name": "name already exists.",
+    "uq_permissions_code": "code already exists.",
+}
+UNIQUE_COLUMN_MESSAGES = {
+    "admin_users.username": "username already exists.",
+    "admin_users.email": "email already exists.",
+    "players.player_code": "player_code already exists.",
+    "roles.name": "name already exists.",
+    "permissions.code": "code already exists.",
+}
 
 
 class Base(DeclarativeBase):
@@ -14,6 +36,48 @@ engine = create_engine(settings.database_url, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
-def get_db() -> Generator[Session, None, None]:
-    with SessionLocal() as session:
+@contextmanager
+def transaction_scope(session: Session):
+    """Commit once on success and roll back any failed request transaction."""
+    from app.exceptions import ConflictError, TransactionCommitError
+
+    session.begin()
+    try:
         yield session
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        constraint = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+        message = str(exc.orig)
+        detail = UNIQUE_CONSTRAINT_MESSAGES.get(constraint or "")
+        if detail is None:
+            detail = next(
+                (value for column, value in UNIQUE_COLUMN_MESSAGES.items() if column in message),
+                None,
+            )
+        if detail is not None:
+            raise ConflictError(detail) from exc
+        logger.error(
+            "database_integrity_error constraint=%s error_type=%s",
+            constraint or "unknown",
+            type(exc).__name__,
+        )
+        raise TransactionCommitError(
+            "The transaction could not be committed due to a database constraint."
+        ) from exc
+    except SQLAlchemyError as exc:
+        session.rollback()
+        logger.error("database_transaction_failed error_type=%s", type(exc).__name__)
+        raise TransactionCommitError("The transaction could not be committed.") from exc
+    except BaseException:
+        session.rollback()
+        raise
+
+
+def get_db() -> Generator[Session, None, None]:
+    """One request-scoped transaction shared by authentication and business services."""
+    with SessionLocal() as session, transaction_scope(session):
+        yield session
+
+
+DbSession = Annotated[Session, Depends(get_db, scope="function")]

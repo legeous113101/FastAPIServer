@@ -1,10 +1,9 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response, status
-from sqlalchemy.orm import Session
 
 from app.audit import AuditContext
-from app.database import get_db
+from app.database import DbSession
 from app.dependencies import get_audit_context, get_current_admin, require_permission
 from app.models import AdminUser
 from app.schemas import (
@@ -29,7 +28,7 @@ router = APIRouter(prefix="/admin-users", tags=["admin-users"])
 )
 def create_admin_user(
     payload: AdminUserCreate,
-    db: Session = Depends(get_db),
+    db: DbSession,
     audit: AuditContext = Depends(get_audit_context),
 ):
     return admin_users.create_admin_user(db, payload, audit)
@@ -41,9 +40,9 @@ def create_admin_user(
     dependencies=[Depends(require_permission("admin:read"))],
 )
 def list_admin_users(
+    db: DbSession,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
-    db: Session = Depends(get_db),
 ):
     users, total = admin_users.list_admin_users(db, page, page_size)
     return PageResponse[AdminUserResponse](
@@ -61,7 +60,7 @@ def list_admin_users(
     responses={404: {"model": ErrorResponse}},
     dependencies=[Depends(require_permission("admin:read"))],
 )
-def get_admin_user(user_id: UUID, db: Session = Depends(get_db)):
+def get_admin_user(user_id: UUID, db: DbSession):
     return admin_users.get_admin_user(db, user_id)
 
 
@@ -78,7 +77,7 @@ def get_admin_user(user_id: UUID, db: Session = Depends(get_db)):
 def update_admin_user(
     user_id: UUID,
     payload: AdminUserUpdate,
-    db: Session = Depends(get_db),
+    db: DbSession,
     audit: AuditContext = Depends(get_audit_context),
 ):
     return admin_users.update_admin_user(db, user_id, payload, audit)
@@ -91,7 +90,7 @@ def update_admin_user(
     dependencies=[Depends(require_permission("admin:delete"))],
 )
 def delete_admin_user(
-    user_id: UUID, db: Session = Depends(get_db), audit: AuditContext = Depends(get_audit_context)
+    user_id: UUID, db: DbSession, audit: AuditContext = Depends(get_audit_context)
 ) -> Response:
     admin_users.delete_admin_user(db, user_id, audit)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -103,7 +102,7 @@ def delete_admin_user(
     responses={404: {"model": ErrorResponse}},
     dependencies=[Depends(require_permission("admin:read"))],
 )
-def list_admin_roles(user_id: UUID, db: Session = Depends(get_db)):
+def list_admin_roles(user_id: UUID, db: DbSession):
     return rbac.list_admin_roles(db, user_id)
 
 
@@ -116,7 +115,7 @@ def list_admin_roles(user_id: UUID, db: Session = Depends(get_db)):
 def assign_admin_role(
     user_id: UUID,
     role_id: UUID,
-    db: Session = Depends(get_db),
+    db: DbSession,
     actor: AdminUser = Depends(get_current_admin),
     audit: AuditContext = Depends(get_audit_context),
 ):
@@ -132,7 +131,7 @@ def assign_admin_role(
 def remove_admin_role(
     user_id: UUID,
     role_id: UUID,
-    db: Session = Depends(get_db),
+    db: DbSession,
     actor: AdminUser = Depends(get_current_admin),
     audit: AuditContext = Depends(get_audit_context),
 ) -> Response:

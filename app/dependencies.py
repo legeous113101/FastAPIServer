@@ -1,10 +1,9 @@
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from app.audit import AuditContext, make_audit_context
-from app.database import get_db
+from app.database import DbSession
 from app.exceptions import ForbiddenError
 from app.models import AdminUser, Permission, Role, admin_user_roles, role_permissions
 from app.security import decode_access_token
@@ -14,8 +13,8 @@ bearer_scheme = HTTPBearer(auto_error=False, scheme_name="BearerAuth")
 
 def get_current_admin(
     request: Request,
+    db: DbSession,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    db: Session = Depends(get_db),
 ) -> AdminUser:
     request.state.audit_bind = db.get_bind()
     request.state.audit_context = make_audit_context(request, actor_type="admin")
@@ -39,8 +38,8 @@ def get_current_admin(
 def require_permission(permission_code: str):
     def permission_dependency(
         request: Request,
+        db: DbSession,
         admin: AdminUser = Depends(get_current_admin),
-        db: Session = Depends(get_db),
     ) -> AdminUser:
         permission_id = db.scalar(
             select(Permission.id)

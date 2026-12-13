@@ -214,7 +214,16 @@ def test_audit_log_migration_is_json_indexed_append_only_and_reversible(tmp_path
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     engine = create_engine(database_url)
     try:
-        command.upgrade(config, "20261213_04")
+        command.upgrade(config, "20261213_05")
+        preserved_player_id = UUID("00000000-0000-0000-0000-000000000021")
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO players (id, player_code, nickname, level, status, registered_at) "
+                    "VALUES (:id, 'legacy-banned', 'Legacy', 1, 'banned', '2026-01-01T00:00:00+00:00')"
+                ),
+                {"id": str(preserved_player_id)},
+            )
         command.upgrade(config, "head")
         inspector = inspect(engine)
         columns = {column["name"]: column for column in inspector.get_columns("audit_logs")}
@@ -223,6 +232,30 @@ def test_audit_log_migration_is_json_indexed_append_only_and_reversible(tmp_path
         assert columns["actor_id"]["nullable"] is True
         assert columns["created_at"]["nullable"] is False
         assert inspect(engine).get_foreign_keys("audit_logs") == []
+        player_columns = {column["name"]: column for column in inspector.get_columns("players")}
+        assert player_columns["banned_at"]["nullable"] is True
+        assert player_columns["ban_reason"]["nullable"] is True
+        assert player_columns["banned_by"]["nullable"] is True
+        banned_by_fk = next(
+            fk
+            for fk in inspector.get_foreign_keys("players")
+            if fk["constrained_columns"] == ["banned_by"]
+        )
+        assert banned_by_fk["referred_table"] == "admin_users"
+        assert banned_by_fk["options"]["ondelete"] == "SET NULL"
+        assert {
+            "ix_players_banned_by",
+            "ix_players_created_at",
+            "ix_players_updated_at",
+            "ix_players_registered_at",
+            "ix_players_status_registered_at",
+        }.issubset({index["name"] for index in inspector.get_indexes("players")})
+        with engine.connect() as connection:
+            legacy = connection.execute(
+                text("SELECT status, banned_at, ban_reason, banned_by FROM players WHERE id=:id"),
+                {"id": str(preserved_player_id)},
+            ).one()
+        assert legacy == ("banned", None, None, None)
         assert {
             "ix_audit_logs_created_at",
             "ix_audit_logs_actor_created_at",
@@ -264,6 +297,21 @@ def test_audit_log_migration_is_json_indexed_append_only_and_reversible(tmp_path
             else:
                 raise AssertionError("Audit log rows must reject deletes.")
 
+        command.downgrade(config, "20261213_05")
+        assert "audit_logs" in inspect(engine).get_table_names()
+        assert "players" in inspect(engine).get_table_names()
+        assert "banned_at" not in {
+            column["name"] for column in inspect(engine).get_columns("players")
+        }
+        with engine.connect() as connection:
+            assert (
+                connection.execute(
+                    text("SELECT player_code FROM players WHERE id=:id"),
+                    {"id": str(preserved_player_id)},
+                ).scalar_one()
+                == "legacy-banned"
+            )
+        command.upgrade(config, "head")
         command.downgrade(config, "20261213_04")
         assert "audit_logs" not in inspect(engine).get_table_names()
         command.upgrade(config, "head")

@@ -1,16 +1,12 @@
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.audit import AuditContext
 from app.models import AuditLog, Permission, Player, Role
-from app.schemas import PlayerCreate
 from app.security import create_access_token
 from app.services import players
-from app.services.audit_logs import AuditLogWriteError
 from tests.test_rbac import create_admin_with_roles, token_client
 
 
@@ -39,7 +35,9 @@ def test_business_mutations_record_allowlisted_snapshots(client, test_engine):
     assert all(log.actor_type == "admin" and log.actor_id for log in logs)
 
 
-def test_business_change_rolls_back_when_its_audit_row_cannot_commit(test_engine, monkeypatch):
+def test_business_change_rolls_back_when_its_audit_row_cannot_commit(
+    client, test_engine, monkeypatch
+):
     from app.services import audit_logs as audit_service
 
     append = audit_service.append_business_log
@@ -50,13 +48,11 @@ def test_business_change_rolls_back_when_its_audit_row_cannot_commit(test_engine
         return row
 
     monkeypatch.setattr(players, "append_business_log", invalid_audit_row)
+    response = client.post(
+        "/api/v1/players", json={"player_code": "rollback-audit", "nickname": "Rollback"}
+    )
+    assert response.status_code == 500
     with Session(test_engine) as session:
-        with pytest.raises(AuditLogWriteError):
-            players.create_player(
-                session,
-                PlayerCreate(player_code="rollback-audit", nickname="Rollback"),
-                AuditContext(actor_type="system"),
-            )
         assert session.scalar(select(Player).where(Player.player_code == "rollback-audit")) is None
         assert session.scalar(select(AuditLog).where(AuditLog.action == "player.create")) is None
 

@@ -16,3 +16,7 @@ class BadRequestError(Exception):
 class ForbiddenError(Exception):
     def __init__(self, detail: str = "Permission denied.") -> None:
         self.detail = detail
+
+
+class TransactionCommitError(Exception):
+    """A request transaction failed to commit."""

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app import models  # noqa: F401 — ensure models are registered
-from app.database import Base, get_db
+from app.database import Base, get_db, transaction_scope
 from app.main import app
 from app.models import AdminUser, Role
 from app.security import create_access_token, hash_password
@@ -36,7 +36,7 @@ def test_engine():
 @pytest.fixture
 def db_override(test_engine):
     def override_get_db():
-        with Session(test_engine) as session:
+        with Session(test_engine) as session, transaction_scope(session):
             yield session
 
     app.dependency_overrides[get_db] = override_get_db

@@ -8,12 +8,7 @@ from app.exceptions import BadRequestError, NotFoundError
 from app.models import AdminUser
 from app.schemas import AdminUserCreate, AdminUserUpdate
 from app.security import hash_password
-from app.services.audit_logs import append_business_log, commit_business_transaction
-
-UNIQUE_FIELDS = {
-    "uq_admin_users_username": "username",
-    "uq_admin_users_email": "email",
-}
+from app.services.audit_logs import append_business_log
 
 
 def create_admin_user(db: Session, payload: AdminUserCreate, audit: AuditContext) -> AdminUser:
@@ -33,7 +28,7 @@ def create_admin_user(db: Session, payload: AdminUserCreate, audit: AuditContext
         old_values=None,
         new_values={"username": user.username, "email": user.email},
     )
-    commit_business_transaction(db, context=audit, unique_fields=UNIQUE_FIELDS)
+    db.flush()
     db.refresh(user)
     return user
 
@@ -81,7 +76,7 @@ def update_admin_user(
         old_values=old_values,
         new_values=new_values,
     )
-    commit_business_transaction(db, context=audit, unique_fields=UNIQUE_FIELDS)
+    db.flush()
     db.refresh(user)
     return user
 
@@ -99,4 +94,3 @@ def delete_admin_user(db: Session, user_id: UUID, audit: AuditContext) -> None:
         old_values=old_values,
         new_values=None,
     )
-    commit_business_transaction(db, context=audit)

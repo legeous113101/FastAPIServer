@@ -8,9 +8,7 @@ from app.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFo
 from app.models import AdminUser, Permission, Role, admin_user_roles
 from app.rbac import DEFAULT_ROLE_PERMISSIONS, PERMISSIONS, is_super_admin_role
 from app.schemas import RoleCreate, RoleUpdate
-from app.services.audit_logs import append_business_log, commit_business_transaction
-
-ROLE_UNIQUE_FIELDS = {"uq_roles_name": "name"}
+from app.services.audit_logs import append_business_log
 
 
 def _role_snapshots(roles: list[Role]) -> list[dict[str, str]]:
@@ -74,7 +72,7 @@ def create_role(db: Session, payload: RoleCreate, audit: AuditContext) -> Role:
             "permissions": [],
         },
     )
-    commit_business_transaction(db, context=audit, unique_fields=ROLE_UNIQUE_FIELDS)
+    db.flush()
     db.refresh(role)
     return get_role(db, role.id)
 
@@ -99,7 +97,7 @@ def update_role(db: Session, role_id: UUID, payload: RoleUpdate, audit: AuditCon
         old_values=old_values,
         new_values=new_values,
     )
-    commit_business_transaction(db, context=audit, unique_fields=ROLE_UNIQUE_FIELDS)
+    db.flush()
     return get_role(db, role_id)
 
 
@@ -125,7 +123,7 @@ def delete_role(db: Session, role_id: UUID, audit: AuditContext) -> None:
         old_values=snapshot,
         new_values=None,
     )
-    commit_business_transaction(db, context=audit)
+    db.flush()
 
 
 def list_permissions(db: Session) -> list[Permission]:
@@ -162,7 +160,7 @@ def replace_role_permissions(
         old_values=old_values,
         new_values={"permissions": sorted(permission.code for permission in permissions)},
     )
-    commit_business_transaction(db, context=audit)
+    db.flush()
     return get_role(db, role_id)
 
 
@@ -204,7 +202,7 @@ def assign_admin_role(
             old_values={"roles": old_roles},
             new_values={"roles": _role_snapshots(list(admin.roles))},
         )
-        commit_business_transaction(db, context=audit)
+        db.flush()
     return list_admin_roles(db, admin_id)
 
 
@@ -231,7 +229,7 @@ def remove_admin_role(
             old_values={"roles": old_roles},
             new_values={"roles": _role_snapshots(list(admin.roles))},
         )
-        commit_business_transaction(db, context=audit)
+        db.flush()
 
 
 def bootstrap_super_admin(db: Session, username: str) -> None:

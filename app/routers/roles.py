@@ -1,10 +1,9 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response, status
-from sqlalchemy.orm import Session
 
 from app.audit import AuditContext
-from app.database import get_db
+from app.database import DbSession
 from app.dependencies import get_audit_context, get_current_admin, require_permission
 from app.models import AdminUser
 from app.schemas import (
@@ -25,7 +24,7 @@ router = APIRouter(prefix="/roles", tags=["roles"])
     response_model=list[RoleResponse],
     dependencies=[Depends(require_permission("role:read"))],
 )
-def list_roles(db: Session = Depends(get_db)):
+def list_roles(db: DbSession):
     return rbac.list_roles(db)
 
 
@@ -35,7 +34,7 @@ def list_roles(db: Session = Depends(get_db)):
     responses={404: {"model": ErrorResponse}},
     dependencies=[Depends(require_permission("role:read"))],
 )
-def get_role(role_id: UUID, db: Session = Depends(get_db)):
+def get_role(role_id: UUID, db: DbSession):
     return rbac.get_role(db, role_id)
 
 
@@ -48,7 +47,7 @@ def get_role(role_id: UUID, db: Session = Depends(get_db)):
 )
 def create_role(
     payload: RoleCreate,
-    db: Session = Depends(get_db),
+    db: DbSession,
     audit: AuditContext = Depends(get_audit_context),
 ):
     return rbac.create_role(db, payload, audit)
@@ -67,7 +66,7 @@ def create_role(
 def update_role(
     role_id: UUID,
     payload: RoleUpdate,
-    db: Session = Depends(get_db),
+    db: DbSession,
     audit: AuditContext = Depends(get_audit_context),
 ):
     return rbac.update_role(db, role_id, payload, audit)
@@ -80,7 +79,7 @@ def update_role(
     dependencies=[Depends(require_permission("role:delete"))],
 )
 def delete_role(
-    role_id: UUID, db: Session = Depends(get_db), audit: AuditContext = Depends(get_audit_context)
+    role_id: UUID, db: DbSession, audit: AuditContext = Depends(get_audit_context)
 ) -> Response:
     rbac.delete_role(db, role_id, audit)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -92,7 +91,7 @@ def delete_role(
     responses={404: {"model": ErrorResponse}},
     dependencies=[Depends(require_permission("role:read"))],
 )
-def get_role_permissions(role_id: UUID, db: Session = Depends(get_db)):
+def get_role_permissions(role_id: UUID, db: DbSession):
     return rbac.get_role(db, role_id).permissions
 
 
@@ -110,7 +109,7 @@ def get_role_permissions(role_id: UUID, db: Session = Depends(get_db)):
 def replace_role_permissions(
     role_id: UUID,
     payload: RolePermissionsUpdate,
-    db: Session = Depends(get_db),
+    db: DbSession,
     actor: AdminUser = Depends(get_current_admin),
     audit: AuditContext = Depends(get_audit_context),
 ):

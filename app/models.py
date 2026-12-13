@@ -173,6 +173,10 @@ class Player(Base):
         CheckConstraint(
             "status IN ('active', 'suspended', 'banned')", name="ck_players_status_allowed"
         ),
+        Index("ix_players_created_at", "created_at"),
+        Index("ix_players_updated_at", "updated_at"),
+        Index("ix_players_registered_at", "registered_at"),
+        Index("ix_players_status_registered_at", "status", "registered_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -190,6 +194,14 @@ class Player(Base):
         server_default=func.now(),
     )
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    banned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ban_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    banned_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("admin_users.id", ondelete="SET NULL", name="fk_players_banned_by_admin_users"),
+        nullable=True,
+        index=True,
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

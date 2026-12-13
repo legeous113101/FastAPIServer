@@ -18,6 +18,8 @@ PERMISSIONS: dict[str, tuple[str, str]] = {
     "player:read": ("Read players", "View and search players."),
     "player:create": ("Create players", "Create players."),
     "player:update": ("Update players", "Update players."),
+    "player:ban": ("Ban players", "Ban player accounts and record the reason."),
+    "player:unban": ("Unban players", "Restore banned player accounts and record the reason."),
     "player:delete": ("Delete players", "Delete players."),
     "document:read": ("Read documents", "View documents."),
     "document:create": ("Create documents", "Create documents."),

@@ -1,22 +1,22 @@
-import logging
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.database import get_db
-from app.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
+from app.database import DbSession
+from app.exceptions import (
+    BadRequestError,
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    TransactionCommitError,
+)
 from app.routers import admin_users, audit_logs, auth, permissions, players, roles
 from app.routes import router
 from app.schemas import ErrorResponse
 from app.services.audit_logs import AuditLogWriteError, log_security_failure_safely
-
-logger = logging.getLogger(__name__)
-
 
 app = FastAPI(title="Game Management API", version="0.1.0")
 app.include_router(router, prefix="/api/v1")
@@ -95,16 +95,12 @@ def audit_log_write_error_handler(_, __: AuditLogWriteError) -> JSONResponse:
     return JSONResponse(status_code=500, content={"detail": "Internal server error."})
 
 
-@app.exception_handler(SQLAlchemyError)
-def database_error_handler(_, exc: SQLAlchemyError) -> JSONResponse:
-    logger.error(
-        "Database operation failed",
-        exc_info=(type(exc), exc, exc.__traceback__),
-    )
+@app.exception_handler(TransactionCommitError)
+def transaction_commit_error_handler(_, __: TransactionCommitError) -> JSONResponse:
     return JSONResponse(status_code=500, content={"detail": "Internal server error."})
 
 
 @app.get("/health", tags=["health"], responses={500: {"model": ErrorResponse}})
-def health(db: Session = Depends(get_db)) -> dict[str, str]:
+def health(db: DbSession) -> dict[str, str]:
     db.execute(text("SELECT 1"))
     return {"status": "ok"}

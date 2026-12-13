@@ -5,11 +5,11 @@ from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.audit import AuditContext
-from app.exceptions import ConflictError, NotFoundError
+from app.exceptions import NotFoundError
 from app.models import AuditLog
 
 logger = logging.getLogger(__name__)
@@ -19,7 +19,19 @@ AuditStatus = Literal["success", "failure"]
 AUDIT_FIELD_ALLOWLIST: dict[str, frozenset[str]] = {
     "admin_user": frozenset({"username", "email", "credential_changed", "roles"}),
     "player": frozenset(
-        {"player_code", "email", "nickname", "level", "status", "registered_at", "last_login_at"}
+        {
+            "player_code",
+            "email",
+            "nickname",
+            "level",
+            "status",
+            "registered_at",
+            "last_login_at",
+            "banned_at",
+            "ban_reason",
+            "banned_by",
+            "unban_reason",
+        }
     ),
     "role": frozenset({"name", "description", "is_system", "permissions"}),
     "document": frozenset({"title"}),
@@ -127,42 +139,6 @@ def append_business_log(
     )
     db.add(entry)
     return entry
-
-
-def commit_business_transaction(
-    db: Session,
-    *,
-    context: AuditContext,
-    unique_fields: dict[str, str] | None = None,
-) -> None:
-    """Commit business changes and staged audit rows atomically, failing closed on audit errors."""
-    try:
-        db.commit()
-    except IntegrityError as exc:
-        db.rollback()
-        diagnostic = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
-        message = str(exc.orig)
-        for constraint, field in (unique_fields or {}).items():
-            if constraint in (diagnostic or "") or field in message:
-                raise ConflictError(f"{field} already exists.") from exc
-        logger.error(
-            "audit_business_transaction_failed request_id=%s error_type=%s",
-            context.request_id,
-            type(exc).__name__,
-        )
-        raise AuditLogWriteError(
-            "The business transaction and audit log could not be committed."
-        ) from exc
-    except SQLAlchemyError as exc:
-        db.rollback()
-        logger.error(
-            "audit_business_transaction_failed request_id=%s error_type=%s",
-            context.request_id,
-            type(exc).__name__,
-        )
-        raise AuditLogWriteError(
-            "The business transaction and audit log could not be committed."
-        ) from exc
 
 
 def record_security_event(
