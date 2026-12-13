@@ -3,8 +3,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
+from app.audit import AuditContext
 from app.database import get_db
-from app.dependencies import get_current_admin, require_permission
+from app.dependencies import get_audit_context, get_current_admin, require_permission
 from app.models import AdminUser
 from app.schemas import (
     AdminUserCreate,
@@ -26,8 +27,12 @@ router = APIRouter(prefix="/admin-users", tags=["admin-users"])
     responses={409: {"model": ErrorResponse}},
     dependencies=[Depends(require_permission("admin:create"))],
 )
-def create_admin_user(payload: AdminUserCreate, db: Session = Depends(get_db)):
-    return admin_users.create_admin_user(db, payload)
+def create_admin_user(
+    payload: AdminUserCreate,
+    db: Session = Depends(get_db),
+    audit: AuditContext = Depends(get_audit_context),
+):
+    return admin_users.create_admin_user(db, payload, audit)
 
 
 @router.get(
@@ -70,8 +75,13 @@ def get_admin_user(user_id: UUID, db: Session = Depends(get_db)):
     },
     dependencies=[Depends(require_permission("admin:update"))],
 )
-def update_admin_user(user_id: UUID, payload: AdminUserUpdate, db: Session = Depends(get_db)):
-    return admin_users.update_admin_user(db, user_id, payload)
+def update_admin_user(
+    user_id: UUID,
+    payload: AdminUserUpdate,
+    db: Session = Depends(get_db),
+    audit: AuditContext = Depends(get_audit_context),
+):
+    return admin_users.update_admin_user(db, user_id, payload, audit)
 
 
 @router.delete(
@@ -80,8 +90,10 @@ def update_admin_user(user_id: UUID, payload: AdminUserUpdate, db: Session = Dep
     responses={404: {"model": ErrorResponse}},
     dependencies=[Depends(require_permission("admin:delete"))],
 )
-def delete_admin_user(user_id: UUID, db: Session = Depends(get_db)) -> Response:
-    admin_users.delete_admin_user(db, user_id)
+def delete_admin_user(
+    user_id: UUID, db: Session = Depends(get_db), audit: AuditContext = Depends(get_audit_context)
+) -> Response:
+    admin_users.delete_admin_user(db, user_id, audit)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -106,8 +118,9 @@ def assign_admin_role(
     role_id: UUID,
     db: Session = Depends(get_db),
     actor: AdminUser = Depends(get_current_admin),
+    audit: AuditContext = Depends(get_audit_context),
 ):
-    return rbac.assign_admin_role(db, user_id, role_id, actor)
+    return rbac.assign_admin_role(db, user_id, role_id, actor, audit)
 
 
 @router.delete(
@@ -121,6 +134,7 @@ def remove_admin_role(
     role_id: UUID,
     db: Session = Depends(get_db),
     actor: AdminUser = Depends(get_current_admin),
+    audit: AuditContext = Depends(get_audit_context),
 ) -> Response:
-    rbac.remove_admin_role(db, user_id, role_id, actor)
+    rbac.remove_admin_role(db, user_id, role_id, actor, audit)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

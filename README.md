@@ -131,3 +131,11 @@ API 測試透過 FastAPI dependency override 使用 SQLite 記憶體資料庫，
 4. 測試可選 **Pytest: Debug Current File** 或 **Pytest: Debug All**。測試設定固定使用 `DATABASE_URL=sqlite://`，不會連到 `.env` 的開發 PostgreSQL。
 
 JWT 是短效、無 refresh token 的 Bearer Access Token；目前沒有登入速率限制或 Token 撤銷清單。Permission 每次請求都由資料庫即時查詢，變更角色指派或自訂角色權限會立即生效。變更 JWT secret 會使既有 Token 全部失效。正式環境需妥善保管隨機 JWT secret、限制 API 網路存取並使用 HTTPS。
+
+## Phase 2C：Audit Log
+
+- Migration `20261213_05` 建立 `audit_logs`，在 PostgreSQL 使用 JSONB 保存快照，並建立查詢索引及阻擋 UPDATE/DELETE 的資料庫 Trigger。執行 `alembic upgrade head` 套用；不要在使用中的資料庫降級。
+- Migration 後重新執行 `python -m app.cli seed-rbac`，加入 `audit_log:read`。Seed 可重複執行，會更新內建 Super Admin 的 Permission 集合，不會把角色指派給任何帳號。
+- 唯讀 API：`GET /api/v1/audit-logs` 和 `GET /api/v1/audit-logs/{log_id}`，都需要 `audit_log:read`。列表可用 `page`、`page_size`（最大 100）、`actor_id`、`action`、`resource_type`、`resource_id`、`status`、`created_after`、`created_before` 篩選。
+- AdminUser、Player、Role、角色 Permission、管理員角色指派及 Document 的成功異動，會與稽核紀錄在同一個交易提交。登入失敗、401 和 403 使用獨立交易，避免被請求交易的 rollback 一併取消。
+- 快照使用各資源欄位白名單並過濾認證資訊。actor ID 不設外鍵，刪除管理員後仍保留稽核歷史；沒有稽核紀錄的更新或刪除 API。

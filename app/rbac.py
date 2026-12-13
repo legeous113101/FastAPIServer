@@ -14,6 +14,7 @@ PERMISSIONS: dict[str, tuple[str, str]] = {
     "role:update": ("Update roles", "Update custom roles and their permissions."),
     "role:delete": ("Delete roles", "Delete custom roles that are not assigned."),
     "permission:read": ("Read permissions", "View the permission catalog."),
+    "audit_log:read": ("Read audit logs", "View operational and security audit history."),
     "player:read": ("Read players", "View and search players."),
     "player:create": ("Create players", "Create players."),
     "player:update": ("Update players", "Update players."),

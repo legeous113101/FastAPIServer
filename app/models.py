@@ -1,7 +1,9 @@
 import uuid
 from datetime import datetime, timezone
+from typing import Any
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     CheckConstraint,
     Column,
@@ -16,9 +18,12 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+
+AUDIT_JSON = JSON().with_variant(JSONB(), "postgresql")
 
 admin_user_roles = Table(
     "admin_user_roles",
@@ -119,6 +124,44 @@ class Permission(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     roles: Mapped[list[Role]] = relationship(
         secondary=role_permissions, back_populates="permissions"
+    )
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+    __table_args__ = (
+        CheckConstraint(
+            "actor_type IN ('admin', 'system', 'ai_agent')", name="ck_audit_logs_actor_type"
+        ),
+        CheckConstraint("status IN ('success', 'failure')", name="ck_audit_logs_status"),
+        Index("ix_audit_logs_created_at", "created_at"),
+        Index("ix_audit_logs_actor_created_at", "actor_id", "created_at"),
+        Index("ix_audit_logs_action_created_at", "action", "created_at"),
+        Index("ix_audit_logs_resource_created_at", "resource_type", "resource_id", "created_at"),
+        Index("ix_audit_logs_status_created_at", "status", "created_at"),
+        Index("ix_audit_logs_request_id", "request_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    actor_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    # Deliberately no FK: audit history survives deletion of an AdminUser.
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    # Allows future agent actions to identify the represented admin without an FK dependency.
+    represented_admin_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    action: Mapped[str] = mapped_column(String(120), nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    resource_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    old_values: Mapped[dict[str, Any] | None] = mapped_column(AUDIT_JSON, nullable=True)
+    new_values: Mapped[dict[str, Any] | None] = mapped_column(AUDIT_JSON, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    request_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    error_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
 

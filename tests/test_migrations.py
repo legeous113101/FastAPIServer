@@ -1,9 +1,11 @@
+import json
 from pathlib import Path
 from uuid import UUID
 
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, inspect, select, text
+from sqlalchemy.exc import DatabaseError
 
 from app.config import settings
 from app.models import AdminUser, Document
@@ -198,6 +200,74 @@ def test_rbac_migration_preserves_admin_and_has_expected_constraints(tmp_path):
                 connection.scalar(select(AdminUser.username).where(AdminUser.id == admin_id))
                 == "preserved-admin"
             )
+    finally:
+        engine.dispose()
+        settings.database_url = previous_url
+        database_path.unlink(missing_ok=True)
+
+
+def test_audit_log_migration_is_json_indexed_append_only_and_reversible(tmp_path):
+    database_path = tmp_path / "audit-log-migration.sqlite"
+    database_url = f"sqlite:///{database_path.as_posix()}"
+    previous_url = settings.database_url
+    settings.database_url = database_url
+    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    engine = create_engine(database_url)
+    try:
+        command.upgrade(config, "20261213_04")
+        command.upgrade(config, "head")
+        inspector = inspect(engine)
+        columns = {column["name"]: column for column in inspector.get_columns("audit_logs")}
+        assert columns["old_values"]["type"].__class__.__name__ in {"JSON", "JSONB"}
+        assert columns["new_values"]["type"].__class__.__name__ in {"JSON", "JSONB"}
+        assert columns["actor_id"]["nullable"] is True
+        assert columns["created_at"]["nullable"] is False
+        assert inspect(engine).get_foreign_keys("audit_logs") == []
+        assert {
+            "ix_audit_logs_created_at",
+            "ix_audit_logs_actor_created_at",
+            "ix_audit_logs_action_created_at",
+            "ix_audit_logs_resource_created_at",
+            "ix_audit_logs_status_created_at",
+            "ix_audit_logs_request_id",
+        }.issubset({index["name"] for index in inspector.get_indexes("audit_logs")})
+
+        from app.models import AuditLog
+
+        with engine.begin() as connection:
+            connection.execute(
+                AuditLog.__table__.insert().values(
+                    id=UUID("00000000-0000-0000-0000-000000000001"),
+                    actor_type="system",
+                    action="seed.test",
+                    resource_type="security",
+                    old_values={"event": "ok"},
+                    new_values={"value": 1},
+                    status="success",
+                    request_id=UUID("00000000-0000-0000-0000-000000000002"),
+                )
+            )
+        with engine.connect() as connection:
+            row = connection.execute(text("SELECT old_values, new_values FROM audit_logs")).one()
+            assert json.loads(row.old_values) == {"event": "ok"}
+            assert json.loads(row.new_values) == {"value": 1}
+            try:
+                connection.execute(text("UPDATE audit_logs SET action='changed'"))
+            except DatabaseError as exc:
+                assert "append-only" in str(exc)
+            else:
+                raise AssertionError("Audit log rows must reject updates.")
+            try:
+                connection.execute(text("DELETE FROM audit_logs"))
+            except DatabaseError as exc:
+                assert "append-only" in str(exc)
+            else:
+                raise AssertionError("Audit log rows must reject deletes.")
+
+        command.downgrade(config, "20261213_04")
+        assert "audit_logs" not in inspect(engine).get_table_names()
+        command.upgrade(config, "head")
+        command.check(config)
     finally:
         engine.dispose()
         settings.database_url = previous_url

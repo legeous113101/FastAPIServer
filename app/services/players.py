@@ -1,23 +1,33 @@
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.audit import AuditContext
 from app.exceptions import BadRequestError, NotFoundError
 from app.models import Player
 from app.schemas import PlayerCreate, PlayerUpdate
-from app.services.common import commit_or_raise_conflict
+from app.services.audit_logs import append_business_log, commit_business_transaction
 
 UNIQUE_FIELDS = {"uq_players_player_code": "player_code"}
 
 
-def create_player(db: Session, payload: PlayerCreate) -> Player:
+def create_player(db: Session, payload: PlayerCreate, audit: AuditContext) -> Player:
     values = payload.model_dump()
     if values["registered_at"] is None:
         values.pop("registered_at")
-    player = Player(**values)
+    player = Player(id=uuid4(), **values)
     db.add(player)
-    commit_or_raise_conflict(db, UNIQUE_FIELDS)
+    append_business_log(
+        db,
+        context=audit,
+        action="player.create",
+        resource_type="player",
+        resource_id=player.id,
+        old_values=None,
+        new_values=values,
+    )
+    commit_business_transaction(db, context=audit, unique_fields=UNIQUE_FIELDS)
     db.refresh(player)
     return player
 
@@ -65,19 +75,64 @@ def get_player(db: Session, player_id: UUID) -> Player:
     return player
 
 
-def update_player(db: Session, player_id: UUID, payload: PlayerUpdate) -> Player:
+def update_player(
+    db: Session, player_id: UUID, payload: PlayerUpdate, audit: AuditContext
+) -> Player:
     player = get_player(db, player_id)
+    old_values = {
+        field: getattr(player, field)
+        for field in (
+            "player_code",
+            "email",
+            "nickname",
+            "level",
+            "status",
+            "registered_at",
+            "last_login_at",
+        )
+    }
     changes = payload.model_dump(exclude_unset=True)
     if not changes:
         raise BadRequestError("At least one field must be provided.")
     for field, value in changes.items():
         setattr(player, field, value)
-    commit_or_raise_conflict(db, UNIQUE_FIELDS)
+    new_values = {field: getattr(player, field) for field in old_values}
+    append_business_log(
+        db,
+        context=audit,
+        action="player.update",
+        resource_type="player",
+        resource_id=player.id,
+        old_values=old_values,
+        new_values=new_values,
+    )
+    commit_business_transaction(db, context=audit, unique_fields=UNIQUE_FIELDS)
     db.refresh(player)
     return player
 
 
-def delete_player(db: Session, player_id: UUID) -> None:
+def delete_player(db: Session, player_id: UUID, audit: AuditContext) -> None:
     player = get_player(db, player_id)
+    old_values = {
+        field: getattr(player, field)
+        for field in (
+            "player_code",
+            "email",
+            "nickname",
+            "level",
+            "status",
+            "registered_at",
+            "last_login_at",
+        )
+    }
     db.delete(player)
-    db.commit()
+    append_business_log(
+        db,
+        context=audit,
+        action="player.delete",
+        resource_type="player",
+        resource_id=player.id,
+        old_values=old_values,
+        new_values=None,
+    )
+    commit_business_transaction(db, context=audit)

@@ -4,10 +4,12 @@ from getpass import getpass
 from pydantic import EmailStr, TypeAdapter
 from sqlalchemy import select
 
+from app.audit import AuditContext
 from app.database import SessionLocal
 from app.exceptions import ConflictError, NotFoundError
 from app.models import AdminUser
 from app.security import hash_password
+from app.services.audit_logs import append_business_log
 from app.services.rbac import bootstrap_super_admin, seed_rbac
 
 
@@ -32,7 +34,18 @@ def create_admin() -> None:
             raise ValueError("Username already exists.")
         if db.scalar(select(AdminUser).where(AdminUser.email == email)):
             raise ValueError("Email already exists.")
-        db.add(AdminUser(username=username, email=email, hashed_password=hash_password(password)))
+        admin = AdminUser(username=username, email=email, hashed_password=hash_password(password))
+        db.add(admin)
+        db.flush()
+        append_business_log(
+            db,
+            context=AuditContext(actor_type="system"),
+            action="admin.create",
+            resource_type="admin_user",
+            resource_id=admin.id,
+            old_values=None,
+            new_values={"username": username, "email": email},
+        )
     print(f"Admin user '{username}' created.")
 
 
@@ -43,6 +56,15 @@ def set_admin_password(username: str) -> None:
         if admin is None:
             raise ValueError(f"Admin user '{username}' does not exist.")
         admin.hashed_password = hash_password(password)
+        append_business_log(
+            db,
+            context=AuditContext(actor_type="system"),
+            action="admin.password.reset",
+            resource_type="admin_user",
+            resource_id=admin.id,
+            old_values={"credential_changed": False},
+            new_values={"credential_changed": True},
+        )
     print(f"Password updated for admin user '{username}'.")
 
 

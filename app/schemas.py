@@ -232,3 +232,23 @@ class PageResponse(BaseModel, Generic[T]):
 
 class ErrorResponse(BaseModel):
     detail: str
+
+
+class AuditLogResponse(BaseModel):
+    id: UUID
+    actor_type: Literal["admin", "system", "ai_agent"]
+    actor_id: UUID | None
+    represented_admin_id: UUID | None
+    action: str
+    resource_type: str
+    resource_id: UUID | None
+    old_values: dict[str, object] | None
+    new_values: dict[str, object] | None
+    status: Literal["success", "failure"]
+    ip_address: str | None
+    user_agent: str | None
+    request_id: UUID
+    error_message: str | None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)

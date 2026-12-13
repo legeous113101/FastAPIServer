@@ -8,7 +8,8 @@
 - Swagger UI：`http://127.0.0.1:8000/docs`
 - Health（會執行 DB 連線檢查）：`http://127.0.0.1:8000/health`
 - PostgreSQL：資料庫 `documents`；連線設定由根目錄 `.env` 的 `DATABASE_URL` 提供。
-- Alembic head：`20261210_03`（新增 nullable `admin_users.hashed_password`）
+- 目前 Alembic head：`20261213_05`（RBAC 後新增 Audit Log JSONB 與 append-only triggers）
+- `20261210_03` 是 Phase 2A 的歷史 Migration（新增 nullable `admin_users.hashed_password`）。
 - Windows 本機資料庫叢集：`.local-postgres-data/`（已忽略，不可刪除或重建）
 
 目前工作機沒有 Docker CLI/Engine，因此使用已安裝的 PostgreSQL 16 本機叢集，監聽 `127.0.0.1:5433`。若未來環境有 Docker，優先依下方 Compose 流程啟動。
@@ -99,7 +100,7 @@ Invoke-WebRequest http://127.0.0.1:8000/openapi.json
 .\.venv\Scripts\alembic.exe current
 ```
 
-Health、Swagger UI、OpenAPI 預期 HTTP `200`；Alembic 預期顯示 `20261210_03 (head)`。`/health` 成功代表 API 也完成一次資料庫查詢。除 `/health` 和 `/api/v1/auth/login` 外，其餘 API 需要 Bearer Token。在 `/docs` 先呼叫 login，複製 access token，按 Authorize 輸入 token，再測試受保護 API。
+Health、Swagger UI、OpenAPI 預期 HTTP `200`；Alembic 預期顯示 `20261213_05 (head)`。`/health` 成功代表 API 也完成一次資料庫查詢。除 `/health` 和 `/api/v1/auth/login` 外，其餘 API 需要 Bearer Token。在 `/docs` 先呼叫 login，複製 access token，按 Authorize 輸入 token，再測試受保護 API。
 
 建立管理員使用隱藏密碼輸入的 CLI，不要透過公開註冊端點：
 

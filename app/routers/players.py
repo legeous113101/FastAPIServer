@@ -4,8 +4,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
+from app.audit import AuditContext
 from app.database import get_db
-from app.dependencies import require_permission
+from app.dependencies import get_audit_context, require_permission
 from app.schemas import (
     ErrorResponse,
     PageResponse,
@@ -26,8 +27,12 @@ router = APIRouter(prefix="/players", tags=["players"])
     responses={409: {"model": ErrorResponse}},
     dependencies=[Depends(require_permission("player:create"))],
 )
-def create_player(payload: PlayerCreate, db: Session = Depends(get_db)):
-    return players.create_player(db, payload)
+def create_player(
+    payload: PlayerCreate,
+    db: Session = Depends(get_db),
+    audit: AuditContext = Depends(get_audit_context),
+):
+    return players.create_player(db, payload, audit)
 
 
 @router.get(
@@ -77,8 +82,13 @@ def get_player(player_id: UUID, db: Session = Depends(get_db)):
     },
     dependencies=[Depends(require_permission("player:update"))],
 )
-def update_player(player_id: UUID, payload: PlayerUpdate, db: Session = Depends(get_db)):
-    return players.update_player(db, player_id, payload)
+def update_player(
+    player_id: UUID,
+    payload: PlayerUpdate,
+    db: Session = Depends(get_db),
+    audit: AuditContext = Depends(get_audit_context),
+):
+    return players.update_player(db, player_id, payload, audit)
 
 
 @router.delete(
@@ -87,6 +97,8 @@ def update_player(player_id: UUID, payload: PlayerUpdate, db: Session = Depends(
     responses={404: {"model": ErrorResponse}},
     dependencies=[Depends(require_permission("player:delete"))],
 )
-def delete_player(player_id: UUID, db: Session = Depends(get_db)) -> Response:
-    players.delete_player(db, player_id)
+def delete_player(
+    player_id: UUID, db: Session = Depends(get_db), audit: AuditContext = Depends(get_audit_context)
+) -> Response:
+    players.delete_player(db, player_id, audit)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
