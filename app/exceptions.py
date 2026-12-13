@@ -11,3 +11,8 @@ class ConflictError(Exception):
 class BadRequestError(Exception):
     def __init__(self, detail: str) -> None:
         self.detail = detail
+
+
+class ForbiddenError(Exception):
+    def __init__(self, detail: str = "Permission denied.") -> None:
+        self.detail = detail

@@ -6,15 +6,16 @@ os.environ.setdefault("JWT_SECRET_KEY", secrets.token_urlsafe(48))
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app import models  # noqa: F401 — ensure models are registered
 from app.database import Base, get_db
 from app.main import app
-from app.models import AdminUser
+from app.models import AdminUser, Role
 from app.security import create_access_token, hash_password
+from app.services.rbac import seed_rbac
 
 TEST_PASSWORD_HASH = hash_password("TestOnlyPassword123!")
 
@@ -55,6 +56,9 @@ def test_admin(test_engine):
             hashed_password=TEST_PASSWORD_HASH,
         )
         session.add(admin)
+        seed_rbac(session)
+        super_admin_role = session.scalar(select(Role).where(Role.name == "Super Admin"))
+        admin.roles.append(super_admin_role)
         session.commit()
         session.refresh(admin)
         return admin

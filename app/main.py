@@ -7,8 +7,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.exceptions import BadRequestError, ConflictError, NotFoundError
-from app.routers import admin_users, auth, players
+from app.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
+from app.routers import admin_users, auth, permissions, players, roles
 from app.routes import router
 from app.schemas import ErrorResponse
 
@@ -20,6 +20,8 @@ app.include_router(router, prefix="/api/v1")
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(admin_users.router, prefix="/api/v1")
 app.include_router(players.router, prefix="/api/v1")
+app.include_router(roles.router, prefix="/api/v1")
+app.include_router(permissions.router, prefix="/api/v1")
 
 
 @app.exception_handler(NotFoundError)
@@ -35,6 +37,11 @@ def conflict_handler(_, exc: ConflictError) -> JSONResponse:
 @app.exception_handler(BadRequestError)
 def bad_request_handler(_, exc: BadRequestError) -> JSONResponse:
     return JSONResponse(status_code=400, content={"detail": exc.detail})
+
+
+@app.exception_handler(ForbiddenError)
+def forbidden_handler(_, exc: ForbiddenError) -> JSONResponse:
+    return JSONResponse(status_code=403, content={"detail": exc.detail})
 
 
 @app.exception_handler(SQLAlchemyError)

@@ -24,6 +24,9 @@ def test_migrations_upgrade_downgrade_preserve_legacy_documents(tmp_path):
         assert {"documents", "admin_users", "players", "alembic_version"}.issubset(
             set(inspector.get_table_names())
         )
+        assert {"roles", "permissions", "admin_user_roles", "role_permissions"}.issubset(
+            set(inspector.get_table_names())
+        )
 
         admin_columns = {column["name"]: column for column in inspector.get_columns("admin_users")}
         assert admin_columns["id"]["nullable"] is False
@@ -123,6 +126,77 @@ def test_admin_password_migration_preserves_existing_users_and_downgrades(tmp_pa
                     text("SELECT username FROM admin_users WHERE username='legacy-admin'")
                 ).scalar_one()
                 == "legacy-admin"
+            )
+    finally:
+        engine.dispose()
+        settings.database_url = previous_url
+        database_path.unlink(missing_ok=True)
+
+
+def test_rbac_migration_preserves_admin_and_has_expected_constraints(tmp_path):
+    database_path = tmp_path / "rbac-migration.sqlite"
+    database_url = f"sqlite:///{database_path.as_posix()}"
+    previous_url = settings.database_url
+    settings.database_url = database_url
+    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    engine = create_engine(database_url)
+    admin_id = UUID("a65de56e-103d-4386-9237-ea12d1820bb4")
+    try:
+        command.upgrade(config, "20261210_03")
+        with engine.begin() as connection:
+            connection.execute(
+                AdminUser.__table__.insert().values(
+                    id=admin_id,
+                    username="preserved-admin",
+                    email="preserved@example.com",
+                )
+            )
+        command.upgrade(config, "head")
+
+        inspector = inspect(engine)
+        expected_tables = {"roles", "permissions", "admin_user_roles", "role_permissions"}
+        assert expected_tables.issubset(set(inspector.get_table_names()))
+        assert inspector.get_unique_constraints("roles")[0]["name"] == "uq_roles_name"
+        assert inspector.get_unique_constraints("permissions")[0]["name"] == "uq_permissions_code"
+        assert inspector.get_pk_constraint("admin_user_roles")["constrained_columns"] == [
+            "admin_user_id",
+            "role_id",
+        ]
+        assert inspector.get_pk_constraint("role_permissions")["constrained_columns"] == [
+            "role_id",
+            "permission_id",
+        ]
+        admin_role_foreign_keys = {
+            (fk["constrained_columns"][0], fk["referred_table"])
+            for fk in inspector.get_foreign_keys("admin_user_roles")
+        }
+        assert admin_role_foreign_keys == {("admin_user_id", "admin_users"), ("role_id", "roles")}
+        role_permission_foreign_keys = {
+            (fk["constrained_columns"][0], fk["referred_table"])
+            for fk in inspector.get_foreign_keys("role_permissions")
+        }
+        assert role_permission_foreign_keys == {
+            ("role_id", "roles"),
+            ("permission_id", "permissions"),
+        }
+        assert "ix_admin_user_roles_role_id" in {
+            index["name"] for index in inspector.get_indexes("admin_user_roles")
+        }
+        assert "ix_role_permissions_permission_id" in {
+            index["name"] for index in inspector.get_indexes("role_permissions")
+        }
+        with engine.connect() as connection:
+            assert (
+                connection.scalar(select(AdminUser.username).where(AdminUser.id == admin_id))
+                == "preserved-admin"
+            )
+
+        command.downgrade(config, "20261210_03")
+        assert not expected_tables.intersection(set(inspect(engine).get_table_names()))
+        with engine.connect() as connection:
+            assert (
+                connection.scalar(select(AdminUser.username).where(AdminUser.id == admin_id))
+                == "preserved-admin"
             )
     finally:
         engine.dispose()

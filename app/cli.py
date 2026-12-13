@@ -5,8 +5,10 @@ from pydantic import EmailStr, TypeAdapter
 from sqlalchemy import select
 
 from app.database import SessionLocal
+from app.exceptions import ConflictError, NotFoundError
 from app.models import AdminUser
 from app.security import hash_password
+from app.services.rbac import bootstrap_super_admin, seed_rbac
 
 
 def _prompt_password() -> str:
@@ -44,6 +46,18 @@ def set_admin_password(username: str) -> None:
     print(f"Password updated for admin user '{username}'.")
 
 
+def seed_rbac_data() -> None:
+    with SessionLocal.begin() as db:
+        seed_rbac(db)
+    print("RBAC permissions and default roles are ready.")
+
+
+def bootstrap_super_admin_user(username: str) -> None:
+    with SessionLocal.begin() as db:
+        bootstrap_super_admin(db, username)
+    print(f"'{username}' is the bootstrapped Super Admin.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Manage game platform admin credentials.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -52,14 +66,27 @@ def main() -> None:
         "set-admin-password", help="Set or reset an existing admin user's password"
     )
     set_password.add_argument("username")
+    commands.add_parser(
+        "seed-rbac", help="Create or safely refresh RBAC permissions and default roles"
+    )
+    bootstrap = commands.add_parser(
+        "bootstrap-super-admin", help="Grant the initial Super Admin role to one existing admin"
+    )
+    bootstrap.add_argument("username")
     args = parser.parse_args()
     try:
         if args.command == "create-admin":
             create_admin()
-        else:
+        elif args.command == "set-admin-password":
             set_admin_password(args.username)
+        elif args.command == "seed-rbac":
+            seed_rbac_data()
+        else:
+            bootstrap_super_admin_user(args.username)
     except ValueError as exc:
         parser.error(str(exc))
+    except (ConflictError, NotFoundError) as exc:
+        parser.error(getattr(exc, "detail", None) or getattr(exc, "resource", str(exc)))
 
 
 if __name__ == "__main__":

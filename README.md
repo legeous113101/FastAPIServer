@@ -35,6 +35,9 @@ py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e .
 .\.venv\Scripts\alembic.exe upgrade head
 .\.venv\Scripts\python.exe -m app.cli create-admin
+.\.venv\Scripts\python.exe -m app.cli seed-rbac
+$username = Read-Host "剛建立的管理員 username"
+.\.venv\Scripts\python.exe -m app.cli bootstrap-super-admin "$username"
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
 
@@ -49,6 +52,9 @@ py -3 -m venv .venv
 | 文件（既有） | `POST/GET /documents`、`GET/PATCH/DELETE /documents/{id}` |
 | 管理員 | `POST/GET /admin-users`、`GET/PUT/DELETE /admin-users/{id}` |
 | 玩家 | `POST/GET /players`、`GET/PUT/DELETE /players/{id}` |
+| 角色 | `GET/POST /roles`、`GET/PUT/DELETE /roles/{id}`、`GET/PUT /roles/{id}/permissions` |
+| 權限目錄 | `GET /permissions` |
+| 管理員角色 | `GET /admin-users/{id}/roles`、`POST/DELETE /admin-users/{id}/roles/{role_id}` |
 | 驗證 | `POST /auth/login` |
 
 管理員與玩家列表皆回傳 `items/page/page_size/total/pages`。玩家列表可用 `page`、`page_size`（最大 100）、`keyword`、`status`、`level`、`sort_by=created_at|level`、`sort_order=asc|desc`。
@@ -57,7 +63,11 @@ py -3 -m venv .venv
 
 除 `/api/v1/auth/login` 和 `/health` 外，API 都需要 `Authorization: Bearer <access_token>`。登入採 JSON `{ "username": "...", "password": "..." }`，Access Token 預設 30 分鐘。管理員密碼最少 12 字元，由 Argon2 雜湊後儲存；AdminUser API 可建立管理員或更新密碼，但不會回傳雜湊欄位。沒有公開註冊 API。
 
+通過登入後仍需符合端點所需 Permission，否則回 403。Super Admin、Operator、Viewer 為不可透過 API 變更的系統角色；Super Admin 初始化只透過 CLI，管理員不能修改自己的角色或自己所屬自訂角色的權限。詳見下方 RBAC 初始化指令。
+
 ### 建立或重設管理員密碼
+
+完整步驟請見[建立第一個管理員帳號](docs/CREATE_FIRST_ADMIN.zh-TW.md)。
 
 初次部署（或新增管理員）：
 
@@ -68,7 +78,7 @@ py -3 -m venv .venv
 Migration 前已存在的管理員會保留，但密碼欄位為空且無法登入。逐一設定其密碼：
 
 ```powershell
-.\.venv\Scripts\python.exe -m app.cli set-admin-password <username>
+.\.venv\Scripts\python.exe -m app.cli set-admin-password YOUR_USERNAME
 ```
 
 CLI 會隱藏輸入密碼並要求確認，不會輸出密碼。Compose 使用同一組 CLI 時請先執行 `docker compose exec api python -m app.cli create-admin`（已啟動容器且 migration 完成後）。
@@ -85,6 +95,19 @@ alembic upgrade head
 ```
 
 Phase 2A 新增 `20261210_03`，只在既有 `admin_users` 上新增 nullable `hashed_password`。升級保留所有現有管理員；降級會移除該欄位（包含已設定的雜湊），但不刪管理員資料。不要在正式資料庫上為了測試執行 downgrade。
+
+Phase 2B 新增 `20261213_04`，建立 Role、Permission 與兩張多對多關聯表。套用 migration 後，建立第一個管理員並初始化權限：
+
+```powershell
+.\.venv\Scripts\python.exe -m app.cli create-admin
+.\.venv\Scripts\python.exe -m app.cli seed-rbac
+$username = Read-Host "剛建立的管理員 username"
+.\.venv\Scripts\python.exe -m app.cli bootstrap-super-admin "$username"
+```
+
+`seed-rbac` 可重複執行，會建立/修復權限目錄及三個系統角色的預設權限；`bootstrap-super-admin` 只接受一個既有管理員，重複指定同一帳號安全成功，指定其他帳號則拒絕。HTTP API 不允許指派或移除 Super Admin。系統角色不能透過 API 修改或刪除；請用自訂角色調整權限。
+
+RBAC API：`/api/v1/roles` 管理自訂角色，`/api/v1/permissions` 查詢權限目錄，`/api/v1/admin-users/{id}/roles` 查詢角色，並以 `POST/DELETE /api/v1/admin-users/{id}/roles/{role_id}` 指派/移除非系統角色。角色權限使用 `GET/PUT /api/v1/roles/{id}/permissions` 查詢及整組更新。管理員不能修改自己的角色指派，也不能修改已指派給自己的自訂角色權限。
 
 第一個基線 Migration 會在乾淨資料庫建立舊 `documents` 表；若原表已存在則保留其資料。第二個 Migration 建立 `admin_users` 和 `players`。啟動時不會自動 drop/recreate 表。
 
@@ -107,4 +130,4 @@ API 測試透過 FastAPI dependency override 使用 SQLite 記憶體資料庫，
 3. 開啟 **Run and Debug**，選擇 **FastAPI: Debug API** 後按 **F5**。API 會在 `127.0.0.1:8000` 由 debugger 啟動；若已有 API 佔用 8000，請先停止該程序。此設定不啟用自動重載，以確保中斷點附加於正在除錯的程序。
 4. 測試可選 **Pytest: Debug Current File** 或 **Pytest: Debug All**。測試設定固定使用 `DATABASE_URL=sqlite://`，不會連到 `.env` 的開發 PostgreSQL。
 
-JWT 是短效、無 refresh token 的 Bearer Access Token；目前沒有登入速率限制、撤銷清單或 RBAC。變更 JWT secret 會使既有 Token 全部失效。正式環境需妥善保管隨機 JWT secret、限制 API 網路存取並使用 HTTPS。
+JWT 是短效、無 refresh token 的 Bearer Access Token；目前沒有登入速率限制或 Token 撤銷清單。Permission 每次請求都由資料庫即時查詢，變更角色指派或自訂角色權限會立即生效。變更 JWT secret 會使既有 Token 全部失效。正式環境需妥善保管隨機 JWT secret、限制 API 網路存取並使用 HTTPS。

@@ -101,6 +101,60 @@ class AdminUserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class PermissionResponse(BaseModel):
+    id: UUID
+    code: str
+    name: str
+    description: str | None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class RoleCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    description: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def strip_role_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("name cannot be blank")
+        return value
+
+
+class RoleUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_role_name(cls, value: str | None) -> str:
+        if value is None:
+            raise ValueError("name cannot be null")
+        value = value.strip()
+        if not value:
+            raise ValueError("name cannot be blank")
+        return value
+
+
+class RolePermissionsUpdate(BaseModel):
+    permission_ids: list[UUID]
+
+
+class RoleResponse(BaseModel):
+    id: UUID
+    name: str
+    description: str | None
+    is_system: bool
+    created_at: datetime
+    updated_at: datetime
+    permissions: list[PermissionResponse]
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class PlayerCreate(BaseModel):
     player_code: str = Field(min_length=1, max_length=100)
     email: EmailStr | None = None

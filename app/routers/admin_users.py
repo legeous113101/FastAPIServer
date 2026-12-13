@@ -4,19 +4,19 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.dependencies import get_current_admin
+from app.dependencies import get_current_admin, require_permission
+from app.models import AdminUser
 from app.schemas import (
     AdminUserCreate,
     AdminUserResponse,
     AdminUserUpdate,
     ErrorResponse,
     PageResponse,
+    RoleResponse,
 )
-from app.services import admin_users
+from app.services import admin_users, rbac
 
-router = APIRouter(
-    prefix="/admin-users", tags=["admin-users"], dependencies=[Depends(get_current_admin)]
-)
+router = APIRouter(prefix="/admin-users", tags=["admin-users"])
 
 
 @router.post(
@@ -24,12 +24,17 @@ router = APIRouter(
     response_model=AdminUserResponse,
     status_code=status.HTTP_201_CREATED,
     responses={409: {"model": ErrorResponse}},
+    dependencies=[Depends(require_permission("admin:create"))],
 )
 def create_admin_user(payload: AdminUserCreate, db: Session = Depends(get_db)):
     return admin_users.create_admin_user(db, payload)
 
 
-@router.get("", response_model=PageResponse[AdminUserResponse])
+@router.get(
+    "",
+    response_model=PageResponse[AdminUserResponse],
+    dependencies=[Depends(require_permission("admin:read"))],
+)
 def list_admin_users(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
@@ -46,7 +51,10 @@ def list_admin_users(
 
 
 @router.get(
-    "/{user_id}", response_model=AdminUserResponse, responses={404: {"model": ErrorResponse}}
+    "/{user_id}",
+    response_model=AdminUserResponse,
+    responses={404: {"model": ErrorResponse}},
+    dependencies=[Depends(require_permission("admin:read"))],
 )
 def get_admin_user(user_id: UUID, db: Session = Depends(get_db)):
     return admin_users.get_admin_user(db, user_id)
@@ -60,6 +68,7 @@ def get_admin_user(user_id: UUID, db: Session = Depends(get_db)):
         404: {"model": ErrorResponse},
         409: {"model": ErrorResponse},
     },
+    dependencies=[Depends(require_permission("admin:update"))],
 )
 def update_admin_user(user_id: UUID, payload: AdminUserUpdate, db: Session = Depends(get_db)):
     return admin_users.update_admin_user(db, user_id, payload)
@@ -69,7 +78,49 @@ def update_admin_user(user_id: UUID, payload: AdminUserUpdate, db: Session = Dep
     "/{user_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     responses={404: {"model": ErrorResponse}},
+    dependencies=[Depends(require_permission("admin:delete"))],
 )
 def delete_admin_user(user_id: UUID, db: Session = Depends(get_db)) -> Response:
     admin_users.delete_admin_user(db, user_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/{user_id}/roles",
+    response_model=list[RoleResponse],
+    responses={404: {"model": ErrorResponse}},
+    dependencies=[Depends(require_permission("admin:read"))],
+)
+def list_admin_roles(user_id: UUID, db: Session = Depends(get_db)):
+    return rbac.list_admin_roles(db, user_id)
+
+
+@router.post(
+    "/{user_id}/roles/{role_id}",
+    response_model=list[RoleResponse],
+    responses={403: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+    dependencies=[Depends(require_permission("admin:roles:assign"))],
+)
+def assign_admin_role(
+    user_id: UUID,
+    role_id: UUID,
+    db: Session = Depends(get_db),
+    actor: AdminUser = Depends(get_current_admin),
+):
+    return rbac.assign_admin_role(db, user_id, role_id, actor)
+
+
+@router.delete(
+    "/{user_id}/roles/{role_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={403: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+    dependencies=[Depends(require_permission("admin:roles:assign"))],
+)
+def remove_admin_role(
+    user_id: UUID,
+    role_id: UUID,
+    db: Session = Depends(get_db),
+    actor: AdminUser = Depends(get_current_admin),
+) -> Response:
+    rbac.remove_admin_role(db, user_id, role_id, actor)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
