@@ -146,3 +146,20 @@ JWT 是短效、無 refresh token 的 Bearer Access Token；目前沒有登入�
 - `GET /api/v1/players` 支援 `player_id`、keyword、status、level、註冊時間區間、分頁，以及 `created_at`、`updated_at`、`level` 排序。回應保留 `pages` 並新增相同值的 `total_pages`。
 - `POST /api/v1/players/{id}/ban` 和 `/unban` 要求原因，分別需要 `player:ban`、`player:unban`。玩家 `PUT` Route 目前停用；玩家基本資料更新需求待確認後再開放。
 - API 請求在認證及授權查詢前開啟單一 Transaction；所有業務 Service 和成功 AuditLog 共用該交易。Service 只 flush，不 commit；請求成功時由 `get_db` 統一提交，例外則 rollback。安全事件仍以獨立交易保存。
+
+## Game Catalog：Item 與 Currency Definitions
+
+- Migration `20261214_07` 新增 `item_definitions` 與 `currency_definitions`，各自有 UUID、唯一且穩定的 `code`、`name`、`description`、`is_active` 及建立/更新時間。Migration `20261215_08` 為 Item 加入 `is_stackable` 和 `max_stack`（預設 9999；不可堆疊時固定為 1）。這些是共用定義資料，不包含玩家持有數量或餘額。
+- `GET/POST /api/v1/items`、`GET/PUT/DELETE /api/v1/items/{item_id}` 管理 Item Catalog；Currency 對應 `/api/v1/currencies` 與 `{currency_id}`。
+- 每個領域使用獨立的 `app/domains/item_catalog` 和 `app/domains/currency_catalog` package。兩者共用現有 JWT、RBAC、Audit Logging 與 request transaction；成功異動與 Audit Log 同交易提交。
+- Permission 分別為 `item:read/create/update/delete` 與 `currency:read/create/update/delete`。新 Permission 由 `python -m app.cli seed-rbac` 冪等建立；預設只包含於 Super Admin，不自動授予 Operator 或 Viewer。
+- Item/Currency `code` 建立後不可透過 Update 修改。未來其他領域需要引用定義時，應建立明確關聯；如已被引用，應透過外鍵限制刪除。
+
+## Phase 3C：Player Inventory
+
+- Migration `20261215_08` 建立 `player_inventory` 與 `inventory_transactions`；既有 Item 會回填為可堆疊且 `max_stack=9999`。
+- 每個 `player_inventory` row 代表一個堆疊；堆疊唯一鍵為 `(player_id, item_id, stack_index)`。操作數量上限為每次 10000；發放先填既有堆疊，再建立新堆疊。不可堆疊道具每列數量為 1。
+- API：`GET /api/v1/players/{player_id}/inventory`、`GET .../inventory/items/{item_id}`、`GET .../inventory/history`，以及 `POST .../items/{item_id}/grant|remove|adjust`。操作需要 `operation_id` 和 `reason`；相同操作 ID 與內容重送會回傳原流水，不會重複異動。
+- Permission：`inventory:read`、`inventory:grant`、`inventory:remove`、`inventory:adjust`。Seed 後預設只授予 Super Admin。
+- 玩家列、道具列和背包堆疊以 PostgreSQL `SELECT FOR UPDATE` 序列化操作；背包變更、InventoryTransaction 流水及 Audit Log 共用 Request Transaction。InventoryTransaction 沒有一般更新/刪除 API，PostgreSQL Migration 另加 append-only Trigger。
+- 使用 `INVENTORY_TEST_DATABASE_URL` 可啟用 PostgreSQL 併發測試；只接受名稱以 `_test` 結尾的專用測試資料庫，並在隔離 Schema 中執行。

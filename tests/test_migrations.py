@@ -135,6 +135,139 @@ def test_admin_password_migration_preserves_existing_users_and_downgrades(tmp_pa
         database_path.unlink(missing_ok=True)
 
 
+def test_catalog_migration_creates_and_drops_domain_tables(tmp_path):
+    database_path = tmp_path / "catalog-migration.sqlite"
+    database_url = f"sqlite:///{database_path.as_posix()}"
+    previous_url = settings.database_url
+    settings.database_url = database_url
+    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    engine = create_engine(database_url)
+    try:
+        command.upgrade(config, "20261213_06")
+        command.upgrade(config, "head")
+
+        inspector = inspect(engine)
+        for table_name, unique_name, index_name in (
+            (
+                "item_definitions",
+                "uq_item_definitions_code",
+                "ix_item_definitions_is_active",
+            ),
+            (
+                "currency_definitions",
+                "uq_currency_definitions_code",
+                "ix_currency_definitions_is_active",
+            ),
+        ):
+            columns = {column["name"]: column for column in inspector.get_columns(table_name)}
+            assert columns["id"]["nullable"] is False
+            assert columns["code"]["nullable"] is False
+            assert columns["name"]["nullable"] is False
+            assert columns["description"]["nullable"] is True
+            assert columns["is_active"]["nullable"] is False
+            assert columns["is_active"]["default"] == "true"
+            assert unique_name in {
+                constraint["name"] for constraint in inspector.get_unique_constraints(table_name)
+            }
+            assert index_name in {index["name"] for index in inspector.get_indexes(table_name)}
+
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO item_definitions "
+                    "(id, code, name, is_active) VALUES "
+                    "('00000000-0000-0000-0000-000000000001', 'legacy_item', 'Legacy Item', 1)"
+                )
+            )
+        command.downgrade(config, "20261213_06")
+        assert "item_definitions" not in inspect(engine).get_table_names()
+        assert "currency_definitions" not in inspect(engine).get_table_names()
+        assert "players" in inspect(engine).get_table_names()
+        command.upgrade(config, "head")
+        command.check(config)
+    finally:
+        engine.dispose()
+        settings.database_url = previous_url
+        database_path.unlink(missing_ok=True)
+
+
+def test_player_inventory_migration_backfills_item_rules_and_reverses(tmp_path):
+    database_path = tmp_path / "player-inventory-migration.sqlite"
+    database_url = f"sqlite:///{database_path.as_posix()}"
+    previous_url = settings.database_url
+    settings.database_url = database_url
+    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    engine = create_engine(database_url)
+    legacy_item_id = UUID("a784f7cf-fdf2-4923-ac4c-7dce85885d38")
+    try:
+        command.upgrade(config, "20261214_07")
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO item_definitions (id, code, name, is_active) "
+                    "VALUES (:id, 'old_item', 'Old Item', 1)"
+                ),
+                {"id": str(legacy_item_id)},
+            )
+
+        command.upgrade(config, "head")
+        inspector = inspect(engine)
+        assert {"player_inventory", "inventory_transactions"}.issubset(
+            set(inspector.get_table_names())
+        )
+        item_columns = {
+            column["name"]: column for column in inspector.get_columns("item_definitions")
+        }
+        assert item_columns["is_stackable"]["nullable"] is False
+        assert item_columns["max_stack"]["nullable"] is False
+        with engine.connect() as connection:
+            assert connection.execute(
+                text("SELECT is_stackable, max_stack FROM item_definitions WHERE id=:id"),
+                {"id": str(legacy_item_id)},
+            ).one() == (1, 9999)
+
+        inventory_constraints = {
+            constraint["name"]
+            for constraint in inspector.get_unique_constraints("player_inventory")
+        }
+        assert "uq_player_inventory_player_item_stack" in inventory_constraints
+        transaction_constraints = {
+            constraint["name"]
+            for constraint in inspector.get_unique_constraints("inventory_transactions")
+        }
+        assert "uq_inventory_transactions_operation_id" in transaction_constraints
+        inventory_fks = inspector.get_foreign_keys("player_inventory")
+        assert {fk["referred_table"] for fk in inventory_fks} == {"players", "item_definitions"}
+        transaction_fks = inspector.get_foreign_keys("inventory_transactions")
+        assert {fk["referred_table"] for fk in transaction_fks} == {
+            "players",
+            "item_definitions",
+            "admin_users",
+        }
+
+        command.downgrade(config, "20261214_07")
+        tables = set(inspect(engine).get_table_names())
+        assert "player_inventory" not in tables
+        assert "inventory_transactions" not in tables
+        assert "max_stack" not in {
+            column["name"] for column in inspect(engine).get_columns("item_definitions")
+        }
+        with engine.connect() as connection:
+            assert (
+                connection.execute(
+                    text("SELECT code FROM item_definitions WHERE id=:id"),
+                    {"id": str(legacy_item_id)},
+                ).scalar_one()
+                == "old_item"
+            )
+        command.upgrade(config, "head")
+        command.check(config)
+    finally:
+        engine.dispose()
+        settings.database_url = previous_url
+        database_path.unlink(missing_ok=True)
+
+
 def test_rbac_migration_preserves_admin_and_has_expected_constraints(tmp_path):
     database_path = tmp_path / "rbac-migration.sqlite"
     database_url = f"sqlite:///{database_path.as_posix()}"

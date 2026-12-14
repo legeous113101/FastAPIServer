@@ -6,6 +6,9 @@ from sqlalchemy import text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.database import DbSession
+from app.domains.currency_catalog import router as currency_catalog_router
+from app.domains.item_catalog import router as item_catalog_router
+from app.domains.player_inventory import router as player_inventory_router
 from app.exceptions import (
     BadRequestError,
     ConflictError,
@@ -26,6 +29,9 @@ app.include_router(players.router, prefix="/api/v1")
 app.include_router(roles.router, prefix="/api/v1")
 app.include_router(permissions.router, prefix="/api/v1")
 app.include_router(audit_logs.router, prefix="/api/v1")
+app.include_router(item_catalog_router.router, prefix="/api/v1")
+app.include_router(currency_catalog_router.router, prefix="/api/v1")
+app.include_router(player_inventory_router.router, prefix="/api/v1")
 
 
 @app.middleware("http")

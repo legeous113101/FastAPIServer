@@ -1,0 +1,1 @@
+"""Player inventory domain tests."""

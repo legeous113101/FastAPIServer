@@ -6,11 +6,11 @@ os.environ.setdefault("JWT_SECRET_KEY", secrets.token_urlsafe(48))
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from app import models  # noqa: F401 — ensure models are registered
+from app import model_registry  # noqa: F401 — ensure all models are registered
 from app.database import Base, get_db, transaction_scope
 from app.main import app
 from app.models import AdminUser, Role
@@ -27,6 +27,13 @@ def test_engine():
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
+
+    @event.listens_for(engine, "connect")
+    def enable_sqlite_foreign_keys(connection, _):
+        cursor = connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
     Base.metadata.create_all(engine)
     yield engine
     Base.metadata.drop_all(engine)

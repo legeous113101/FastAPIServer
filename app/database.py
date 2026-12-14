@@ -18,6 +18,9 @@ UNIQUE_CONSTRAINT_MESSAGES = {
     "uq_players_player_code": "player_code already exists.",
     "uq_roles_name": "name already exists.",
     "uq_permissions_code": "code already exists.",
+    "uq_item_definitions_code": "item code already exists.",
+    "uq_currency_definitions_code": "currency code already exists.",
+    "uq_inventory_transactions_operation_id": "operation_id has already been used.",
 }
 UNIQUE_COLUMN_MESSAGES = {
     "admin_users.username": "username already exists.",
@@ -25,6 +28,9 @@ UNIQUE_COLUMN_MESSAGES = {
     "players.player_code": "player_code already exists.",
     "roles.name": "name already exists.",
     "permissions.code": "code already exists.",
+    "item_definitions.code": "item code already exists.",
+    "currency_definitions.code": "currency code already exists.",
+    "inventory_transactions.operation_id": "operation_id has already been used.",
 }
 
 
@@ -55,6 +61,15 @@ def transaction_scope(session: Session):
                 (value for column, value in UNIQUE_COLUMN_MESSAGES.items() if column in message),
                 None,
             )
+        if detail is None and "FOREIGN KEY constraint failed" in message:
+            detail = "The record is referenced by dependent data and cannot be deleted."
+        if detail is None:
+            detail = {
+                "fk_player_inventory_player": "Player has inventory data and cannot be deleted.",
+                "fk_player_inventory_item": "Item has inventory data and cannot be deleted.",
+                "fk_inventory_transactions_player": "Player has inventory history and cannot be deleted.",
+                "fk_inventory_transactions_item": "Item has inventory history and cannot be deleted.",
+            }.get(constraint or "")
         if detail is not None:
             raise ConflictError(detail) from exc
         logger.error(

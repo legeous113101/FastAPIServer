@@ -8,7 +8,7 @@
 - Swagger UI：`http://127.0.0.1:8000/docs`
 - Health（會執行 DB 連線檢查）：`http://127.0.0.1:8000/health`
 - PostgreSQL：資料庫 `documents`；連線設定由根目錄 `.env` 的 `DATABASE_URL` 提供。
-- 目前 Alembic head：`20261213_06`（Player Management 停權欄位與索引）
+- 目前 Alembic head：`20261215_08`（Player Inventory 與 Item 堆疊規則）
 - `20261210_03` 是 Phase 2A 的歷史 Migration（新增 nullable `admin_users.hashed_password`）。
 - Windows 本機資料庫叢集：`.local-postgres-data/`（已忽略，不可刪除或重建）
 

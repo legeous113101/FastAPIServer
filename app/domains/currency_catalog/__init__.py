@@ -1,0 +1,1 @@
+"""Currency definition domain."""

@@ -36,6 +36,20 @@ AUDIT_FIELD_ALLOWLIST: dict[str, frozenset[str]] = {
     "role": frozenset({"name", "description", "is_system", "permissions"}),
     "document": frozenset({"title"}),
     "security": frozenset({"event"}),
+    "item_definition": frozenset(
+        {"code", "name", "description", "is_active", "is_stackable", "max_stack"}
+    ),
+    "currency_definition": frozenset({"code", "name", "description", "is_active"}),
+    "player_inventory": frozenset(
+        {
+            "item_id",
+            "operation_id",
+            "transaction_type",
+            "quantity_delta",
+            "balance",
+            "reason",
+        }
+    ),
 }
 
 SENSITIVE_KEY_PARTS = (

@@ -25,6 +25,24 @@ PERMISSIONS: dict[str, tuple[str, str]] = {
     "document:create": ("Create documents", "Create documents."),
     "document:update": ("Update documents", "Update documents."),
     "document:delete": ("Delete documents", "Delete documents."),
+    "item:read": ("Read item catalog", "View item definitions."),
+    "item:create": ("Create item definitions", "Create item definitions."),
+    "item:update": ("Update item definitions", "Update item definition details and availability."),
+    "item:delete": ("Delete item definitions", "Delete item definitions."),
+    "currency:read": ("Read currencies", "View currency definitions."),
+    "currency:create": ("Create currencies", "Create currency definitions."),
+    "currency:update": (
+        "Update currencies",
+        "Update currency definition details and availability.",
+    ),
+    "currency:delete": ("Delete currencies", "Delete currency definitions."),
+    "inventory:read": (
+        "Read player inventory",
+        "View player inventory and its transaction history.",
+    ),
+    "inventory:grant": ("Grant inventory items", "Grant items to players."),
+    "inventory:remove": ("Remove inventory items", "Remove items from players."),
+    "inventory:adjust": ("Adjust inventory quantities", "Adjust player item quantities."),
 }
 
 DEFAULT_ROLE_PERMISSIONS: dict[str, set[str]] = {

@@ -1,0 +1,1 @@
+"""Item catalog tests."""
