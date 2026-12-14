@@ -208,12 +208,11 @@ def test_keyword_status_level_and_sort_filters_combine(client):
     assert [item["player_code"] for item in body["items"]] == ["guild-active-high"]
 
 
-def test_update_player(client):
+def test_player_update_route_is_disabled(client):
     created = create_player(client)
-    response = client.put(f"/api/v1/players/{created['id']}", json={"nickname": "Updated"})
-    assert response.status_code == 200
-    assert response.json()["nickname"] == "Updated"
-    assert response.json()["player_code"] == "player-1"
+    response = client.put(f"/api/v1/players/{created['id']}", json={"email": "updated@example.com"})
+    assert response.status_code == 405
+    assert client.get(f"/api/v1/players/{created['id']}").json()["email"] == "player1@example.com"
 
 
 def test_delete_player(client):
@@ -231,18 +230,6 @@ def test_duplicate_player_code_returns_conflict(client):
     )
     assert response.status_code == 409
     assert response.json() == {"detail": "player_code already exists."}
-
-
-def test_duplicate_player_code_on_update_rolls_back(client):
-    first = create_player(client, player_code="first", nickname="First")
-    second = create_player(client, player_code="second", nickname="Second")
-
-    response = client.put(
-        f"/api/v1/players/{second['id']}", json={"player_code": first["player_code"]}
-    )
-    assert response.status_code == 409
-    assert response.json() == {"detail": "player_code already exists."}
-    assert client.get(f"/api/v1/players/{second['id']}").json()["player_code"] == "second"
 
 
 def test_invalid_player_level_and_status_are_rejected(client):
@@ -282,21 +269,6 @@ def test_invalid_email_and_page_size_are_rejected(client):
     too_many = client.get("/api/v1/players?page_size=101")
     assert invalid_email.status_code == 422
     assert too_many.status_code == 422
-
-
-def test_empty_update_returns_bad_request(client):
-    created = create_player(client)
-    response = client.put(f"/api/v1/players/{created['id']}", json={})
-    assert response.status_code == 400
-
-
-def test_profile_update_rejects_system_managed_fields(client):
-    created = create_player(client)
-    for protected in ("id", "status", "registered_at", "last_login_at", "banned_at", "banned_by"):
-        response = client.put(
-            f"/api/v1/players/{created['id']}", json={protected: "forbidden-change"}
-        )
-        assert response.status_code == 422, (protected, response.text)
 
 
 def test_ban_and_unban_capture_reasons_and_audit_events(client, test_engine):

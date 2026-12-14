@@ -176,28 +176,8 @@ class PlayerCreate(BaseModel):
 
 
 class PlayerUpdate(BaseModel):
-    player_code: str | None = Field(default=None, min_length=1, max_length=100)
     email: EmailStr | None = None
-    nickname: str | None = Field(default=None, min_length=1, max_length=100)
-    level: int | None = Field(default=None, ge=1, le=2_147_483_647)
     model_config = ConfigDict(extra="forbid")
-
-    @field_validator("player_code", "nickname")
-    @classmethod
-    def strip_required_text(cls, value: str | None) -> str | None:
-        if value is None:
-            raise ValueError("value cannot be null")
-        value = value.strip()
-        if not value:
-            raise ValueError("value cannot be blank")
-        return value
-
-    @field_validator("level")
-    @classmethod
-    def reject_null_required_values(cls, value):
-        if value is None:
-            raise ValueError("value cannot be null")
-        return value
 
 
 class PlayerResponse(BaseModel):

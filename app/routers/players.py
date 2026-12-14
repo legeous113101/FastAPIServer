@@ -15,7 +15,6 @@ from app.schemas import (
     PlayerResponse,
     PlayerStatus,
     PlayerUnbanRequest,
-    PlayerUpdate,
 )
 from app.services import players
 
@@ -91,23 +90,26 @@ def get_player(player_id: UUID, db: DbSession):
     return players.get_player(db, player_id)
 
 
-@router.put(
-    "/{player_id}",
-    response_model=PlayerResponse,
-    responses={
-        400: {"model": ErrorResponse},
-        404: {"model": ErrorResponse},
-        409: {"model": ErrorResponse},
-    },
-    dependencies=[Depends(require_permission("player:update"))],
-)
-def update_player(
-    player_id: UUID,
-    payload: PlayerUpdate,
-    db: DbSession,
-    audit: AuditContext = Depends(get_audit_context),
-):
-    return players.update_player(db, player_id, payload, audit)
+# Player profile updates are intentionally disabled until the editable fields are
+# agreed upon. Game-owned fields such as nickname and level must not be changed here.
+# Keep the service/schema available for future discussion, but do not register a PUT route.
+# @router.put(
+#     "/{player_id}",
+#     response_model=PlayerResponse,
+#     responses={
+#         400: {"model": ErrorResponse},
+#         404: {"model": ErrorResponse},
+#         409: {"model": ErrorResponse},
+#     },
+#     dependencies=[Depends(require_permission("player:update"))],
+# )
+# def update_player(
+#     player_id: UUID,
+#     payload: PlayerUpdate,
+#     db: DbSession,
+#     audit: AuditContext = Depends(get_audit_context),
+# ):
+#     return players.update_player(db, player_id, payload, audit)
 
 
 @router.delete(

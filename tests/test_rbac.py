@@ -194,9 +194,9 @@ def test_multiple_roles_grant_union_and_removal_takes_effect(client, test_engine
         assert target_client.get("/api/v1/players").status_code == 200
         assert (
             target_client.put(
-                f"/api/v1/players/{uuid4()}", json={"nickname": "No player"}
+                f"/api/v1/players/{uuid4()}", json={"email": "no-player@example.com"}
             ).status_code
-            == 404
+            == 405
         )
         assert (
             target_client.post(
@@ -214,9 +214,9 @@ def test_multiple_roles_grant_union_and_removal_takes_effect(client, test_engine
         assert target_client.get("/api/v1/players").status_code == 403
         assert (
             target_client.put(
-                f"/api/v1/players/{uuid4()}", json={"nickname": "No player"}
+                f"/api/v1/players/{uuid4()}", json={"email": "no-player@example.com"}
             ).status_code
-            == 404
+            == 405
         )
 
 
