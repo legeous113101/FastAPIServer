@@ -163,3 +163,12 @@ JWT 是短效、無 refresh token 的 Bearer Access Token；目前沒有登入�
 - Permission：`inventory:read`、`inventory:grant`、`inventory:remove`、`inventory:adjust`。Seed 後預設只授予 Super Admin。
 - 玩家列、道具列和背包堆疊以 PostgreSQL `SELECT FOR UPDATE` 序列化操作；背包變更、InventoryTransaction 流水及 Audit Log 共用 Request Transaction。InventoryTransaction 沒有一般更新/刪除 API，PostgreSQL Migration 另加 append-only Trigger。
 - 使用 `INVENTORY_TEST_DATABASE_URL` 可啟用 PostgreSQL 併發測試；只接受名稱以 `_test` 結尾的專用測試資料庫，並在隔離 Schema 中執行。
+
+## Phase 3D：Player Currency
+
+- Migration `20261215_09` 新增 `player_currencies` 餘額表與 append-only `currency_transactions` 流水表。每組玩家/貨幣最多一筆餘額；餘額與金額 delta 使用非負約束及 BIGINT 整數儲存。Currency Definition 沒有精度欄位，本階段不使用浮點數。
+- API：`GET /api/v1/players/{player_id}/currencies`、`GET .../currencies/{currency_id}`、`POST .../currencies/{currency_id}/grant|consume|adjust`、`GET .../currency-transactions`。單筆查詢與列表將尚未建立的餘額呈現為 0；列表含全部 Currency Definitions。
+- 每個異動要求 UUID `operation_id` 與原因。完全相同的重送回傳既有流水；同 ID 不同內容回傳 409。grant/consume 的 amount 必須為正整數；adjust 使用非零正負 `amount_delta`。
+- 變更只允許 active 玩家；增加貨幣只允許 active Currency Definition，已停用貨幣仍可扣除既有餘額。玩家列鎖定序列化同一玩家異動，也保護首次建立餘額列的競態。
+- `PlayerCurrency`、`CurrencyTransaction` 與 Audit Log 在同一個 Request Transaction 提交；Audit Log 只記允許欄位。Permission：`player_currency:read/grant/consume/adjust`、`currency_transaction:read`，冪等 seed 建立後只自動授予 Super Admin。PostgreSQL Migration 對流水表安裝阻止 UPDATE/DELETE 的 Trigger。
+- `CURRENCY_TEST_DATABASE_URL` 可啟用 PostgreSQL 專用併發測試，只接受名稱以 `_test` 結尾的資料庫，並在獨立 Schema 執行。

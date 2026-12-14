@@ -268,6 +268,60 @@ def test_player_inventory_migration_backfills_item_rules_and_reverses(tmp_path):
         database_path.unlink(missing_ok=True)
 
 
+def test_player_currency_migration_constraints_and_reversibility(tmp_path):
+    database_path = tmp_path / "player-currency-migration.sqlite"
+    database_url = f"sqlite:///{database_path.as_posix()}"
+    previous_url = settings.database_url
+    settings.database_url = database_url
+    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    engine = create_engine(database_url)
+    try:
+        command.upgrade(config, "20261215_08")
+        command.upgrade(config, "head")
+        inspector = inspect(engine)
+        assert {"player_currencies", "currency_transactions"}.issubset(
+            set(inspector.get_table_names())
+        )
+        balance_columns = {
+            column["name"]: column for column in inspector.get_columns("player_currencies")
+        }
+        assert balance_columns["balance"]["type"].__class__.__name__ == "BIGINT"
+        assert balance_columns["balance"]["default"].strip("'") == "0"
+        assert {"uq_player_currencies_player_currency"}.issubset(
+            {
+                constraint["name"]
+                for constraint in inspector.get_unique_constraints("player_currencies")
+            }
+        )
+        assert "ck_player_currencies_balance_nonnegative" in {
+            constraint["name"]
+            for constraint in inspector.get_check_constraints("player_currencies")
+        }
+        transaction_uniques = {
+            constraint["name"]
+            for constraint in inspector.get_unique_constraints("currency_transactions")
+        }
+        assert "uq_currency_transactions_operation_id" in transaction_uniques
+        transaction_fks = {
+            fk["referred_table"] for fk in inspector.get_foreign_keys("currency_transactions")
+        }
+        assert transaction_fks == {"players", "currency_definitions", "admin_users"}
+        assert "ix_currency_transactions_player_created" in {
+            index["name"] for index in inspector.get_indexes("currency_transactions")
+        }
+
+        command.downgrade(config, "20261215_08")
+        assert "player_currencies" not in inspect(engine).get_table_names()
+        assert "currency_transactions" not in inspect(engine).get_table_names()
+        assert "currency_definitions" in inspect(engine).get_table_names()
+        command.upgrade(config, "head")
+        command.check(config)
+    finally:
+        engine.dispose()
+        settings.database_url = previous_url
+        database_path.unlink(missing_ok=True)
+
+
 def test_rbac_migration_preserves_admin_and_has_expected_constraints(tmp_path):
     database_path = tmp_path / "rbac-migration.sqlite"
     database_url = f"sqlite:///{database_path.as_posix()}"

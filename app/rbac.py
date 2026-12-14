@@ -36,6 +36,14 @@ PERMISSIONS: dict[str, tuple[str, str]] = {
         "Update currency definition details and availability.",
     ),
     "currency:delete": ("Delete currencies", "Delete currency definitions."),
+    "player_currency:read": ("Read player currency balances", "View player currency balances."),
+    "player_currency:grant": ("Grant player currency", "Grant currency to players."),
+    "player_currency:consume": ("Consume player currency", "Remove currency from players."),
+    "player_currency:adjust": ("Adjust player currency", "Adjust player currency balances."),
+    "currency_transaction:read": (
+        "Read currency transactions",
+        "View player currency transaction history.",
+    ),
     "inventory:read": (
         "Read player inventory",
         "View player inventory and its transaction history.",

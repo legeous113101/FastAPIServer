@@ -50,6 +50,17 @@ AUDIT_FIELD_ALLOWLIST: dict[str, frozenset[str]] = {
             "reason",
         }
     ),
+    "player_currency": frozenset(
+        {
+            "player_id",
+            "currency_id",
+            "operation_id",
+            "transaction_type",
+            "amount_delta",
+            "balance",
+            "reason",
+        }
+    ),
 }
 
 SENSITIVE_KEY_PARTS = (

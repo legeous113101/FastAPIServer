@@ -64,7 +64,7 @@ def update_currency(
 @router.delete(
     "/{currency_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses={404: {"model": ErrorResponse}},
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
     dependencies=[Depends(require_permission("currency:delete"))],
 )
 def delete_currency(

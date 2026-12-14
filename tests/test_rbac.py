@@ -237,6 +237,11 @@ def test_viewer_and_roleless_admin_are_denied_as_expected(client, test_engine):
         assert roleless_client.get("/api/v1/players").status_code == 403
         assert roleless_client.get("/api/v1/items").status_code == 403
         assert roleless_client.get(f"/api/v1/players/{uuid4()}/inventory").status_code == 403
+        assert roleless_client.get(f"/api/v1/players/{uuid4()}/currencies").status_code == 403
+        assert (
+            roleless_client.get(f"/api/v1/players/{uuid4()}/currency-transactions").status_code
+            == 403
+        )
         assert (
             roleless_client.post(
                 "/api/v1/currencies", json={"code": "no_access", "name": "No Access"}

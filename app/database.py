@@ -21,6 +21,7 @@ UNIQUE_CONSTRAINT_MESSAGES = {
     "uq_item_definitions_code": "item code already exists.",
     "uq_currency_definitions_code": "currency code already exists.",
     "uq_inventory_transactions_operation_id": "operation_id has already been used.",
+    "uq_currency_transactions_operation_id": "operation_id has already been used.",
 }
 UNIQUE_COLUMN_MESSAGES = {
     "admin_users.username": "username already exists.",
@@ -31,6 +32,7 @@ UNIQUE_COLUMN_MESSAGES = {
     "item_definitions.code": "item code already exists.",
     "currency_definitions.code": "currency code already exists.",
     "inventory_transactions.operation_id": "operation_id has already been used.",
+    "currency_transactions.operation_id": "operation_id has already been used.",
 }
 
 
@@ -69,6 +71,10 @@ def transaction_scope(session: Session):
                 "fk_player_inventory_item": "Item has inventory data and cannot be deleted.",
                 "fk_inventory_transactions_player": "Player has inventory history and cannot be deleted.",
                 "fk_inventory_transactions_item": "Item has inventory history and cannot be deleted.",
+                "fk_player_currencies_player": "Player has currency balances and cannot be deleted.",
+                "fk_player_currencies_currency": "Currency has player balances and cannot be deleted.",
+                "fk_currency_transactions_player": "Player has currency history and cannot be deleted.",
+                "fk_currency_transactions_currency": "Currency has currency history and cannot be deleted.",
             }.get(constraint or "")
         if detail is not None:
             raise ConflictError(detail) from exc
