@@ -6,6 +6,16 @@ class Settings(BaseSettings):
     database_url: str
     jwt_secret_key: SecretStr
     access_token_expire_minutes: int = 30
+    app_env: str = "production"
+    synthetic_data_enabled: bool = False
+
+    @field_validator("app_env")
+    @classmethod
+    def normalize_app_env(cls, value: str) -> str:
+        normalized = value.strip().casefold()
+        if not normalized:
+            raise ValueError("APP_ENV cannot be blank")
+        return normalized
 
     @field_validator("jwt_secret_key")
     @classmethod

@@ -1,14 +1,40 @@
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 
 from app.audit import make_audit_context
 from app.database import DbSession
-from app.models import AdminUser
-from app.schemas import AccessTokenResponse, LoginRequest
+from app.dependencies import get_current_admin
+from app.models import AdminUser, Permission, Role, admin_user_roles, role_permissions
+from app.schemas import AccessTokenResponse, CurrentAdminResponse, LoginRequest
 from app.security import DUMMY_PASSWORD_HASH, create_access_token, verify_password
 from app.services.audit_logs import record_security_event
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+@router.get(
+    "/me",
+    response_model=CurrentAdminResponse,
+    responses={401: {"description": "Missing, invalid, or expired access token."}},
+    summary="Get Current Admin",
+)
+def get_me(db: DbSession, admin: AdminUser = Depends(get_current_admin)) -> CurrentAdminResponse:
+    permission_codes = db.scalars(
+        select(Permission.code)
+        .distinct()
+        .select_from(admin_user_roles)
+        .join(Role, Role.id == admin_user_roles.c.role_id)
+        .join(role_permissions, role_permissions.c.role_id == Role.id)
+        .join(Permission, Permission.id == role_permissions.c.permission_id)
+        .where(admin_user_roles.c.admin_user_id == admin.id)
+        .order_by(Permission.code)
+    ).all()
+    return CurrentAdminResponse(
+        id=admin.id,
+        username=admin.username,
+        email=admin.email,
+        permission_codes=permission_codes,
+    )
 
 
 @router.post("/login", response_model=AccessTokenResponse)

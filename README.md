@@ -172,3 +172,12 @@ JWT 是短效、無 refresh token 的 Bearer Access Token；目前沒有登入�
 - 變更只允許 active 玩家；增加貨幣只允許 active Currency Definition，已停用貨幣仍可扣除既有餘額。玩家列鎖定序列化同一玩家異動，也保護首次建立餘額列的競態。
 - `PlayerCurrency`、`CurrencyTransaction` 與 Audit Log 在同一個 Request Transaction 提交；Audit Log 只記允許欄位。Permission：`player_currency:read/grant/consume/adjust`、`currency_transaction:read`，冪等 seed 建立後只自動授予 Super Admin。PostgreSQL Migration 對流水表安裝阻止 UPDATE/DELETE 的 Trigger。
 - `CURRENCY_TEST_DATABASE_URL` 可啟用 PostgreSQL 專用併發測試，只接受名稱以 `_test` 結尾的資料庫，並在獨立 Schema 執行。
+
+## Phase 3E：Synthetic Game Data
+
+- 透過私有 CLI `python -m app.synthetic_data.cli` 生成，不新增公開 API。只使用既有 active Item/Currency Definitions，不建立或修改 Catalog。
+- 執行前必須在本機 `.env` 明確設定 `APP_ENV=development` 或 `test`，並設 `SYNTHETIC_DATA_ENABLED=true`；預設環境為 production 且功能關閉。Production/其他環境會在連接資料庫前拒絕執行。
+- 在專案 `.venv` 執行範例：`python -m app.synthetic_data.cli --players 100 --seed 42 --dataset-key demo-2026-01 --as-of 2026-12-15T00:00:00Z --dry-run`。確認後移除 `--dry-run` 寫入。固定 `seed`、`dataset-key`、`as-of` 可重現玩家、資產、交易 ID 與歷史時間。
+- 同一 dataset key 已存在時拒絕重跑；需用新 key 建立另一組資料。Inventory/Currency/Audit 歷史具 append-only 保護，因此不提供資料列清理或覆寫；要清除整組資料請使用專用、可丟棄的開發/測試資料庫並整體重建，不能在共用資料庫中繞過 Trigger。
+- 生成流程透過既有資產 Service 寫入資產、交易流水與 system Audit Log，並在一個 Database Transaction 一起提交；發生錯誤時整批 rollback。
+- 測試：`pytest tests/synthetic_data -q`；不需要 Migration 或新增資料表。

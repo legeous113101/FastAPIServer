@@ -76,6 +76,10 @@ $pgBin = 'C:\Program Files\PostgreSQL\16\bin'
 
 `pg_isready` 應回報 accepting connections。連線帳密只從本機 `.env` 讀取或安全地向使用者確認，不要寫入手冊、Git、回覆或終端輸出。
 
+### 合成遊戲資料（僅開發/測試環境）
+
+合成資料 CLI 預設禁止執行。只有確認連線目標為開發或測試資料庫後，才可在本機 `.env` 設定 `APP_ENV=development`（或 `test`）及 `SYNTHETIC_DATA_ENABLED=true`。Production 或其他環境會在連線資料庫前被拒絕。CLI 範例及 append-only 歷史清理限制請見 README 的 Phase 3E 說明。
+
 ### 2. 套用 Migration 並啟動 API
 
 ```powershell

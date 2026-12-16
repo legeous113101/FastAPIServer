@@ -1,4 +1,5 @@
-from uuid import UUID, uuid4
+from datetime import datetime
+from uuid import UUID, uuid4, uuid5
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -226,6 +227,8 @@ def _change_inventory(
     quantity_delta: int,
     reason: str,
     audit: AuditContext,
+    occurred_at: datetime | None = None,
+    generation_namespace: UUID | None = None,
 ) -> InventoryTransaction:
     if quantity_delta == 0 or abs(quantity_delta) > 10_000:
         raise BadRequestError("Inventory operation quantity is outside the supported range.")
@@ -265,6 +268,8 @@ def _change_inventory(
                 addition = min(item.max_stack - stack.quantity, remaining)
                 if addition > 0:
                     stack.quantity += addition
+                    if occurred_at is not None:
+                        stack.updated_at = occurred_at
                     remaining -= addition
                 if remaining == 0:
                     break
@@ -273,11 +278,23 @@ def _change_inventory(
             stack_quantity = min(item.max_stack, remaining) if item.is_stackable else 1
             db.add(
                 PlayerInventory(
-                    id=uuid4(),
+                    id=(
+                        uuid5(
+                            generation_namespace,
+                            f"inventory-stack:{operation_id}:{next_stack_index}",
+                        )
+                        if generation_namespace is not None
+                        else uuid4()
+                    ),
                     player_id=player_id,
                     item_id=item_id,
                     stack_index=next_stack_index,
                     quantity=stack_quantity,
+                    **(
+                        {"created_at": occurred_at, "updated_at": occurred_at}
+                        if occurred_at is not None
+                        else {}
+                    ),
                 )
             )
             next_stack_index += 1
@@ -287,6 +304,8 @@ def _change_inventory(
         for stack in stacks:
             removed = min(stack.quantity, remaining)
             stack.quantity -= removed
+            if occurred_at is not None:
+                stack.updated_at = occurred_at
             remaining -= removed
             if stack.quantity == 0:
                 db.delete(stack)
@@ -294,7 +313,11 @@ def _change_inventory(
                 break
 
     transaction = InventoryTransaction(
-        id=uuid4(),
+        id=(
+            uuid5(generation_namespace, f"inventory-transaction:{operation_id}")
+            if generation_namespace is not None
+            else uuid4()
+        ),
         operation_id=operation_id,
         player_id=player_id,
         item_id=item_id,
@@ -305,6 +328,7 @@ def _change_inventory(
         reason=reason,
         operator_id=audit.actor_id,
         request_id=audit.request_id,
+        **({"created_at": occurred_at} if occurred_at is not None else {}),
     )
     db.add(transaction)
     append_business_log(
@@ -343,6 +367,8 @@ def grant_item(
     quantity: int,
     reason: str,
     audit: AuditContext,
+    occurred_at: datetime | None = None,
+    generation_namespace: UUID | None = None,
 ) -> InventoryTransaction:
     return _change_inventory(
         db,
@@ -353,6 +379,8 @@ def grant_item(
         quantity_delta=quantity,
         reason=reason,
         audit=audit,
+        occurred_at=occurred_at,
+        generation_namespace=generation_namespace,
     )
 
 
@@ -365,6 +393,8 @@ def remove_item(
     quantity: int,
     reason: str,
     audit: AuditContext,
+    occurred_at: datetime | None = None,
+    generation_namespace: UUID | None = None,
 ) -> InventoryTransaction:
     return _change_inventory(
         db,
@@ -375,6 +405,8 @@ def remove_item(
         quantity_delta=-quantity,
         reason=reason,
         audit=audit,
+        occurred_at=occurred_at,
+        generation_namespace=generation_namespace,
     )
 
 
@@ -387,6 +419,8 @@ def adjust_item(
     quantity_delta: int,
     reason: str,
     audit: AuditContext,
+    occurred_at: datetime | None = None,
+    generation_namespace: UUID | None = None,
 ) -> InventoryTransaction:
     return _change_inventory(
         db,
@@ -397,4 +431,6 @@ def adjust_item(
         quantity_delta=quantity_delta,
         reason=reason,
         audit=audit,
+        occurred_at=occurred_at,
+        generation_namespace=generation_namespace,
     )

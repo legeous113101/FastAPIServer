@@ -1,4 +1,5 @@
-from uuid import UUID, uuid4
+from datetime import datetime
+from uuid import UUID, uuid4, uuid5
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -147,6 +148,8 @@ def _change_balance(
     amount_delta: int,
     reason: str,
     audit: AuditContext,
+    occurred_at: datetime | None = None,
+    generation_namespace: UUID | None = None,
 ) -> CurrencyTransaction:
     if amount_delta == 0 or abs(amount_delta) > MAX_CURRENCY_AMOUNT:
         raise BadRequestError("Currency operation amount is outside the supported range.")
@@ -185,10 +188,21 @@ def _change_balance(
     )
     if balance_row is None:
         balance_row = PlayerCurrency(
-            id=uuid4(), player_id=player_id, currency_id=currency_id, balance=0
+            id=(
+                uuid5(generation_namespace, f"player-currency:{player_id}:{currency_id}")
+                if generation_namespace is not None
+                else uuid4()
+            ),
+            player_id=player_id,
+            currency_id=currency_id,
+            balance=0,
+            **(
+                {"created_at": occurred_at, "updated_at": occurred_at}
+                if occurred_at is not None
+                else {}
+            ),
         )
         db.add(balance_row)
-        db.flush()
 
     balance_before = balance_row.balance
     balance_after = balance_before + amount_delta
@@ -197,9 +211,15 @@ def _change_balance(
     if balance_after > MAX_CURRENCY_AMOUNT:
         raise ConflictError("Currency balance exceeds the supported maximum.")
     balance_row.balance = balance_after
+    if occurred_at is not None:
+        balance_row.updated_at = occurred_at
 
     transaction = CurrencyTransaction(
-        id=uuid4(),
+        id=(
+            uuid5(generation_namespace, f"currency-transaction:{operation_id}")
+            if generation_namespace is not None
+            else uuid4()
+        ),
         operation_id=operation_id,
         player_id=player_id,
         currency_id=currency_id,
@@ -210,6 +230,7 @@ def _change_balance(
         reason=reason,
         operator_id=audit.actor_id,
         request_id=audit.request_id,
+        **({"created_at": occurred_at} if occurred_at is not None else {}),
     )
     db.add(transaction)
     audit_snapshot = {
@@ -244,6 +265,8 @@ def grant_currency(
     amount: int,
     reason: str,
     audit: AuditContext,
+    occurred_at: datetime | None = None,
+    generation_namespace: UUID | None = None,
 ) -> CurrencyTransaction:
     if amount < 1:
         raise BadRequestError("amount must be positive.")
@@ -256,6 +279,8 @@ def grant_currency(
         amount_delta=amount,
         reason=reason,
         audit=audit,
+        occurred_at=occurred_at,
+        generation_namespace=generation_namespace,
     )
 
 
@@ -268,6 +293,8 @@ def consume_currency(
     amount: int,
     reason: str,
     audit: AuditContext,
+    occurred_at: datetime | None = None,
+    generation_namespace: UUID | None = None,
 ) -> CurrencyTransaction:
     if amount < 1:
         raise BadRequestError("amount must be positive.")
@@ -280,6 +307,8 @@ def consume_currency(
         amount_delta=-amount,
         reason=reason,
         audit=audit,
+        occurred_at=occurred_at,
+        generation_namespace=generation_namespace,
     )
 
 
@@ -292,6 +321,8 @@ def adjust_currency(
     amount_delta: int,
     reason: str,
     audit: AuditContext,
+    occurred_at: datetime | None = None,
+    generation_namespace: UUID | None = None,
 ) -> CurrencyTransaction:
     if amount_delta == 0:
         raise BadRequestError("amount_delta cannot be zero.")
@@ -304,4 +335,6 @@ def adjust_currency(
         amount_delta=amount_delta,
         reason=reason,
         audit=audit,
+        occurred_at=occurred_at,
+        generation_namespace=generation_namespace,
     )

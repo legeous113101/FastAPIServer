@@ -92,6 +92,15 @@ class AccessTokenResponse(BaseModel):
     token_type: str = "bearer"
 
 
+class CurrentAdminResponse(BaseModel):
+    id: UUID
+    username: str
+    email: EmailStr
+    permission_codes: list[str]
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class AdminUserResponse(BaseModel):
     id: UUID
     username: str
